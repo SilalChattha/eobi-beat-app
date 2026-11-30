@@ -342,3 +342,13 @@ export async function logWhatsAppSend(input: { leadId: number; noticeId: number;
   revalidatePath(`/leads/${input.leadId}`);
   return { ok: true };
 }
+
+/** Keep (or clear, with "") the officer's own WhatsApp message for notices. */
+export async function saveWaMessage(text: string) {
+  const me = await requireMe();
+  const { DEFAULT_WA } = await import("@/lib/waMessage");
+  const t = text.replace(/\r/g, "").trim().slice(0, 2000);
+  await db.update(users).set({ waMessage: !t || t === DEFAULT_WA ? null : t }).where(eq(users.id, me.id));
+  revalidatePath("/settings");
+  return { ok: true };
+}

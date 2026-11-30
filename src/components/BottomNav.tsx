@@ -52,7 +52,7 @@ export function Sidebar({ me }: { me: { name: string; email: string; color: stri
     ],
     [
       { href: "/import", label: "Import a list", icon: "upload" },
-      { href: "/settings", label: "My signature", icon: "edit" },
+      { href: "/settings", label: "My signature & message", icon: "edit" },
       ...(me.isAdmin ? [{ href: "/admin", label: "Admin", icon: "settings" }] : []),
     ],
   ];

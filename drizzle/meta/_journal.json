@@ -22,6 +22,13 @@
       "when": 1796044809724,
       "tag": "0002_star_and_resolve",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796079127203,
+      "tag": "0003_wa_message",
+      "breakpoints": true
     }
   ]
 }

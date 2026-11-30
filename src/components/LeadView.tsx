@@ -36,10 +36,10 @@ const display = (field: string, v: string | null) => {
   return v;
 };
 
-export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff }: {
+export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff, waTemplate }: {
   me: { id: number; name: string; color: string }; today: string; lead: Lead; fieldDefs: FieldDef[]; campaignName: string;
   notices: N[]; activities: Act[]; changes: Chg[]; seenAt: string; members: { id: number; name: string; color: string }[];
-  office: { name: string; refPrefix: string }; signoff: { name: string; cell: string };
+  office: { name: string; refPrefix: string }; signoff: { name: string; cell: string }; waTemplate: string | null;
 }) {
   const [sending, setSending] = useState(false);
   const [letterEdit, setLetterEdit] = useState<string | null>(null);
@@ -328,7 +328,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
         <NoticeEditor leadId={lead.id} type={letterEdit} notice={(() => { const n = issued.filter((x) => x.type === letterEdit).sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0]; return n ? { id: n.id, type: n.type, refNo: n.refNo, issueDate: n.issueDate } : null; })()}
           today={today} refPrefix={office.refPrefix} onClose={(changed) => { setLetterEdit(null); if (changed) router.refresh(); }} />
       ) : null}
-      {sending ? <SendWhatsApp lead={{ id: lead.id, name: lead.name, phones: lead.phones }} notices={issued} office={office} signoff={signoff} onClose={() => { setSending(false); router.refresh(); }} /> : null}
+      {sending ? <SendWhatsApp lead={{ id: lead.id, name: lead.name, phones: lead.phones }} notices={issued} office={office} signoff={signoff} template={waTemplate} onClose={() => { setSending(false); router.refresh(); }} /> : null}
       {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons }} today={today} initialKind={logOpen.kind} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
     </div>
   );

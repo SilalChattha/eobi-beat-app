@@ -32,6 +32,8 @@ export const users = pgTable("users", {
   /** Area officer printed at the foot of notices by default (may be a colleague). Empty = use own name/phone. */
   footerName: text("footer_name"),
   footerCell: text("footer_cell"),
+  /** Their own WhatsApp message for sending notices, with {business}, {letter}, {ref}… Empty = the standard one. */
+  waMessage: text("wa_message"),
   pinHash: text("pin_hash"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("users_email_idx").on(t.email)]);

@@ -12,7 +12,7 @@ export default async function More() {
   const me = await requireMe();
   const items = [
     { href: "/import", icon: "upload", title: "Import a list", sub: "Excel or CSV — each file becomes a list" },
-    { href: "/settings", icon: "edit", title: "My signature & profile", sub: me.signatureDataUrl ? "Signature set" : "No signature yet" },
+    { href: "/settings", icon: "edit", title: "My signature & WhatsApp message", sub: me.signatureDataUrl ? "Signature set" : "No signature yet" },
     { href: "/notices", icon: "doc", title: "Notice batches", sub: "Reprint, download register, cancel a batch" },
     ...(me.role === "admin" ? [{ href: "/admin", icon: "settings", title: "Admin", sub: "Office letterhead, beats, invite officers" }] : []),
   ];

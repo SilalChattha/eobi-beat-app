@@ -36,6 +36,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       members={f.members}
       office={office ? { name: office.name, refPrefix: office.refPrefix } : { name: "", refPrefix: "" }}
       signoff={{ name: foot.name, cell: foot.cell }}
+      waTemplate={me.waMessage ?? null}
     />
     </Shell>
   );
