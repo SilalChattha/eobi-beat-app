@@ -186,3 +186,62 @@ export function noticeFileName(type: string, refNo: string, firm: string) {
   const label = letterOf(type)?.label ?? "Notice";
   return `EOBI ${label} ${refNo} - ${firm}`.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) + ".pdf";
 }
+
+/* ---------- single-letter edits ---------- */
+
+const fmt = (iso: string) => iso.split("-").reverse().join("/");
+
+async function leadForNotice(me: Me, noticeId: number) {
+  const [row] = await db.select({ n: notices, l: leads }).from(notices).innerJoin(leads, eq(leads.id, notices.leadId)).where(eq(notices.id, noticeId));
+  if (!row || row.n.voided || !canSeeBeat(me, row.l.beatId)) throw new Error("Letter not found.");
+  return row;
+}
+
+/** After the chain changes, the follow-up follows the latest letter. */
+async function refreshFollowUp(me: Me, leadId: number) {
+  const ns = (await db.select().from(notices).where(eq(notices.leadId, leadId))).filter((x) => !x.voided).sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.id - b.id);
+  const last = ns[ns.length - 1];
+  if (last) await applyPatch(me, leadId, { nextFollowUp: addDays(last.issueDate, letterOf(last.type).replyDays) });
+  return ns;
+}
+
+/** Change one letter's date and/or ref. no. (e.g. to back-date it). */
+export async function editNotice(me: Me, noticeId: number, input: { issueDate: string; refNo: string }) {
+  const { n } = await leadForNotice(me, noticeId);
+  const issueDate = input.issueDate.trim(), refNo = input.refNo.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) throw new Error("Pick a valid date.");
+  if (!refNo) throw new Error("Enter the ref. no.");
+  if (issueDate === n.issueDate && refNo === n.refNo) return;
+  await db.update(notices).set({ issueDate, refNo }).where(eq(notices.id, noticeId));
+  await db.insert(schema.changes).values({
+    leadId: n.leadId, userId: me.id, field: "letter",
+    oldValue: `${letterOf(n.type).label} ${n.refNo} · ${fmt(n.issueDate)}`, newValue: `${letterOf(n.type).label} ${refNo} · ${fmt(issueDate)}`,
+  });
+  await refreshFollowUp(me, n.leadId);
+}
+
+/** Remove a letter recorded by mistake. The status steps back to the latest remaining letter. */
+export async function removeNotice(me: Me, noticeId: number) {
+  const { n, l } = await leadForNotice(me, noticeId);
+  await db.update(notices).set({ voided: true }).where(eq(notices.id, noticeId));
+  await db.insert(schema.changes).values({ leadId: n.leadId, userId: me.id, field: "letter", oldValue: `${letterOf(n.type).label} ${n.refNo} · ${fmt(n.issueDate)}`, newValue: "Removed" });
+  const remaining = await refreshFollowUp(me, n.leadId);
+  if (l.status === n.type) {
+    const top = [...remaining].sort((a, b) => LETTER_ORDER.indexOf(a.type as LetterKey) - LETTER_ORDER.indexOf(b.type as LetterKey)).pop();
+    await applyPatch(me, n.leadId, { status: top ? top.type : "contacted", ...(remaining.length ? {} : { nextFollowUp: null }) });
+  }
+}
+
+/** Record one letter that was sent outside the app (fills a "Not sent" step in the chain). */
+export async function addPastNotice(me: Me, leadId: number, input: { type: LetterKey; issueDate: string; refNo: string }) {
+  const [l] = await db.select().from(leads).where(eq(leads.id, leadId));
+  if (!l || !canSeeBeat(me, l.beatId)) throw new Error("Business not found.");
+  if (!LETTER_ORDER.includes(input.type)) throw new Error("Unknown letter.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.issueDate)) throw new Error("Pick a valid date.");
+  if (!input.refNo.trim()) throw new Error("Enter the ref. no.");
+  await db.insert(notices).values({ leadId, type: input.type, refNo: input.refNo.trim(), issueDate: input.issueDate, createdBy: me.id });
+  await db.insert(activities).values({ leadId, userId: me.id, kind: "notice", outcome: letterOf(input.type).label,
+    note: `Ref ${input.refNo.trim()} · ${fmt(input.issueDate)} · recorded (already sent on paper)`, meta: { refNo: input.refNo.trim(), type: input.type, recorded: true } });
+  await applyPatch(me, leadId, { status: statusAfterLetter(l.status, input.type) });
+  await refreshFollowUp(me, leadId);
+}

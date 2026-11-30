@@ -19,6 +19,7 @@ export function NewLeadForm({ campaigns }: { campaigns: { id: number; name: stri
         <label className="flex flex-col gap-1.5"><span className="label">Contact person</span><input name="contactPerson" className="input" /></label>
         <label className="flex flex-col gap-1.5"><span className="label">Phone</span><input name="phones" type="tel" className="input" /></label>
       </div>
+      <label className="flex flex-col gap-1.5"><span className="label">IPs (insured persons / employees)</span><input name="insuredPersons" type="number" inputMode="numeric" min={0} className="input" placeholder="e.g. 12" /></label>
       {dupe ? <input type="hidden" name="force" value={force} /> : null}
       {state?.error ? <p className={`text-sm font-medium ${dupe ? "text-amber-800" : "text-red-700"}`}>{state.error}</p> : null}
       <button className="btn btn-primary" disabled={pending}>{pending ? "Saving…" : dupe ? "Add anyway" : "Add business"}</button>

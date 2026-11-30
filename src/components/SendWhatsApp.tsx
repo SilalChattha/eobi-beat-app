@@ -4,6 +4,7 @@ import { logWhatsAppSend, noticeShareLink } from "@/app/actions";
 import { letterOf } from "@/lib/constants";
 import { dmy } from "@/lib/dates";
 import { Icon } from "./Icon";
+import { useBackClose } from "./useBackClose";
 
 type N = { id: number; type: string; refNo: string; issueDate: string };
 
@@ -26,6 +27,7 @@ export function SendWhatsApp({ lead, notices, office, signoff, onClose }: {
   signoff: { name: string; cell: string };
   onClose: () => void;
 }) {
+  useBackClose(onClose);
   const sorted = useMemo(() => [...notices].sort((a, b) => b.issueDate.localeCompare(a.issueDate) || b.id - a.id), [notices]);
   const listed = splitPhones(lead.phones);
   const [noticeId, setNoticeId] = useState(sorted[0]?.id ?? 0);
@@ -60,24 +62,26 @@ export function SendWhatsApp({ lead, notices, office, signoff, onClose }: {
   }, [n?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canShareFiles = typeof navigator !== "undefined" && !!file && !!navigator.canShare?.({ files: [file] });
-  const [step1, setStep1] = useState(false);
   const [status, setStatus] = useState("");
   const [pending, start] = useTransition();
   const log = (method: "pdf" | "link") => logWhatsAppSend({ leadId: lead.id, noticeId, phone: phone.trim(), method, savePhone: choice === "other" && save });
 
-  const attachPdf = async () => {
+  /** One share: the PDF with the message as its caption. */
+  const sendPdf = async () => {
     if (!file) return;
+    try { navigator.clipboard?.writeText(msg).catch(() => {}); } catch { /* clipboard not available */ }
     if (canShareFiles) {
       try {
-        await navigator.share({ files: [file], title: file.name });
+        await navigator.share({ files: [file], text: msg, title: file.name });
         setStatus("Sent. It's recorded in this business's history.");
         start(async () => { await log("pdf"); });
-      } catch { /* closed the share sheet */ }
+      } catch { /* share menu closed without sending */ }
     } else {
-      // desktop / browsers without file sharing: download it to attach by hand
+      // computers / browsers without file sharing: download the PDF and open the chat with the message
       const a = document.createElement("a");
       a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-      setStatus("PDF downloaded. Attach it in the WhatsApp chat (📎 → Document).");
+      if (num) window.open(`https://wa.me/${num.wa}?text=${encodeURIComponent(msg)}`, "_blank");
+      setStatus("PDF downloaded and chat opened with the message. Attach the PDF with 📎 → Document.");
       start(async () => { await log("pdf"); });
     }
   };
@@ -109,7 +113,7 @@ export function SendWhatsApp({ lead, notices, office, signoff, onClose }: {
             <span className="label">Letter</span>
             <div className="flex flex-col gap-1.5">
               {sorted.map((x) => (
-                <button key={x.id} onClick={() => { setNoticeId(x.id); setStep1(false); setStatus(""); }} aria-pressed={x.id === noticeId}
+                <button key={x.id} onClick={() => { setNoticeId(x.id); setStatus(""); }} aria-pressed={x.id === noticeId}
                   className={`flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-left ${x.id === noticeId ? "border-brand bg-brand-wash" : "border-edge bg-white"}`}>
                   <span className={`h-4 w-4 shrink-0 rounded-full border-2 ${x.id === noticeId ? "border-brand bg-brand shadow-[inset_0_0_0_2px_white]" : "border-[#B8C0B9]"}`} />
                   <span className="min-w-0 flex-1 text-[14px] font-medium">{letterOf(x.type)?.label}</span>
@@ -123,8 +127,8 @@ export function SendWhatsApp({ lead, notices, office, signoff, onClose }: {
         <div className="flex flex-col gap-1.5">
           <span className="label">Send to</span>
           <div className="flex flex-wrap gap-1.5">
-            {listed.map((p) => <button key={p} onClick={() => { setChoice(p); setStep1(false); }} className={`chip ${choice === p ? "chip-on" : ""}`}>{p}</button>)}
-            <button onClick={() => { setChoice("other"); setStep1(false); }} className={`chip ${choice === "other" ? "chip-on" : ""}`}>{listed.length ? "Another number" : "Enter number"}</button>
+            {listed.map((p) => <button key={p} onClick={() => setChoice(p)} className={`chip ${choice === p ? "chip-on" : ""}`}>{p}</button>)}
+            <button onClick={() => setChoice("other")} className={`chip ${choice === "other" ? "chip-on" : ""}`}>{listed.length ? "Another number" : "Enter number"}</button>
           </div>
           {choice === "other" ? (
             <>
@@ -141,21 +145,18 @@ export function SendWhatsApp({ lead, notices, office, signoff, onClose }: {
           <textarea className="input text-[14px]" rows={6} value={msg} onChange={(e) => setMsg(e.target.value)} />
         </label>
 
-        <div className="flex flex-col gap-2 rounded-2xl border border-line p-3">
-          <span className="text-[13px] font-semibold">Send the PDF</span>
-          <a href={num ? `https://wa.me/${num.wa}?text=${encodeURIComponent(msg)}` : undefined} target="_blank" rel="noreferrer" onClick={() => setStep1(true)} aria-disabled={!num}
-            className={`btn min-h-12 justify-start gap-3 ${num ? "bg-[#25D366] text-[#073B1F] hover:bg-[#1fbe5b]" : "pointer-events-none bg-[#E4E8E3] text-muted"}`}>
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/70 text-[12px] font-bold">1</span>
-            <span className="flex-1 text-left">Open chat{num ? ` with ${phone.trim()}` : ""}</span>
+        <div className="flex flex-col gap-2">
+          <button onClick={sendPdf} disabled={!file || !num}
+            className="btn min-h-13 gap-2.5 bg-[#25D366] text-[15px] text-[#073B1F] hover:bg-[#1fbe5b] disabled:bg-[#E4E8E3] disabled:text-muted">
             <Icon name="whatsapp" size={20} />
-          </a>
-          <button onClick={attachPdf} disabled={!file || !num}
-            className={`btn min-h-12 justify-start gap-3 ${step1 && file ? "btn-primary" : "border border-edge bg-white text-ink"} disabled:opacity-60`}>
-            <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-bold ${step1 && file ? "bg-white/25" : "bg-paper"}`}>2</span>
-            <span className="flex-1 text-left">{file ? (canShareFiles ? "Attach PDF" : "Download PDF to attach") : loadErr || "Preparing PDF…"}</span>
-            <Icon name="doc" size={20} />
+            {file ? "Send PDF with message" : loadErr || "Preparing PDF…"}
           </button>
-          <p className="text-[12px] text-muted">{canShareFiles ? "Step 2 opens your phone's share menu with the PDF; pick WhatsApp. The chat you just opened is at the top." : "On this device the PDF downloads; attach it in the chat with 📎 → Document."}</p>
+          <p className="text-[12px] leading-snug text-muted">
+            {canShareFiles
+              ? <>Opens the share menu with the PDF and your message together: choose WhatsApp, pick the chat, send. The message is also copied, in case a phone drops it.</>
+              : <>On this device the PDF downloads and the chat opens with your message; attach the PDF with 📎 → Document.</>}
+            {canShareFiles && num ? <> Number not in WhatsApp yet? <a href={`https://wa.me/${num.wa}`} target="_blank" rel="noreferrer" className="font-semibold text-[#0B6B34] underline">Open its chat first</a>, then send.</> : null}
+          </p>
         </div>
 
         <button onClick={sendLink} disabled={!num || pending} className="btn btn-ghost min-h-11 text-[14px]">

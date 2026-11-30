@@ -49,7 +49,7 @@ export async function applyPatch(me: Me, leadId: number, patch: LeadPatch) {
 }
 
 export type LogInput = {
-  leadId: number; kind: string; outcome?: string; note?: string; categories?: string[];
+  leadId: number; kind: string; outcome?: string; note?: string; categories?: string[]; insuredPersons?: number | null;
   followUp?: string | null; status?: string | null; clientId?: string; at?: string;
 };
 
@@ -66,6 +66,7 @@ export async function logActivity(me: Me, input: LogInput) {
   const patch: LeadPatch = {};
   if (input.status && input.status !== lead.status) patch.status = input.status;
   if (input.followUp !== undefined) patch.nextFollowUp = input.followUp;
+  if (input.insuredPersons !== undefined && input.insuredPersons !== null && input.insuredPersons !== lead.insuredPersons) patch.insuredPersons = input.insuredPersons;
   if (Object.keys(patch).length) await applyPatch(me, lead.id, patch);
   await db.update(leads).set({ updatedAt: new Date(), updatedBy: me.id }).where(eq(leads.id, lead.id));
   // @mentions: match "@Firstname" against other members of the beat

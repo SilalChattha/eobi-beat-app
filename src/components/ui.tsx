@@ -16,13 +16,8 @@ export function Avatar({ name, color, size = 28 }: { name: string; color: string
   );
 }
 
-export function BackButton({ href, label = "Back" }: { href: string; label?: string }) {
-  return (
-    <Link href={href} aria-label={label} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-edge bg-white">
-      <Icon name="back" />
-    </Link>
-  );
-}
+import { BackButton } from "./BackButton";
+export { BackButton };
 
 export function PageHeader({ title, sub, back, right }: { title: string; sub?: React.ReactNode; back?: string; right?: React.ReactNode }) {
   return (

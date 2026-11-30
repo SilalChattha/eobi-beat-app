@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { RegisterSW } from "@/components/RegisterSW";
 import { InstallBanner } from "@/components/InstallBanner";
+import { NavDepth } from "@/components/NavDepth";
 
 export const metadata: Metadata = {
   title: "Beat App · EOBI",
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <RegisterSW />
         <InstallBanner />
+        <NavDepth />
       </body>
     </html>
   );

@@ -74,12 +74,13 @@ export const LEAD_FIELDS = [
   { key: "category", label: "Category" },
   { key: "contactPerson", label: "Contact person" },
   { key: "phones", label: "Phone" },
-  { key: "insuredPersons", label: "Insured persons" },
+  { key: "insuredPersons", label: "IPs (insured persons)" },
   { key: "eobiNo", label: "EOBI reg. no." },
   { key: "status", label: "Status" },
   { key: "nextFollowUp", label: "Next follow-up" },
   { key: "starred", label: "Starred" },
   { key: "resolved", label: "Resolved" },
+  { key: "letter", label: "Letter" },
 ] as const;
 export const fieldLabel = (k: string) => LEAD_FIELDS.find((f) => f.key === k)?.label ?? k;
 

@@ -27,7 +27,7 @@ export async function GET(req: Request) {
   const hist = await db.select().from(schema.notices).where(eq(schema.notices.leadId, leadId));
   const buf = await renderToBuffer(React.createElement(LettersDoc, {
     letters: [{
-      type, refNo: `${office.nextRef} (draft)`, issueDate: todayPK(), firmName: lead.name, firmAddress: lead.address, eobiNo: lead.eobiNo || undefined,
+      type, refNo: String(office.nextRef), issueDate: todayPK(), firmName: lead.name, firmAddress: lead.address, eobiNo: lead.eobiNo || undefined,
       cites: citations(hist, type),
       office: { name: office.name, addressLines: office.addressLines, phone: office.phone, refPrefix: office.refPrefix, templateSet: office.templateSet },
       signature: { dataUrl: me.signatureDataUrl, width: me.signatureWidth, line: me.signatoryLine },

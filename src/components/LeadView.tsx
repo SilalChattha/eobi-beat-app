@@ -7,6 +7,7 @@ import { Avatar, BackButton, StatusPill } from "./ui";
 import { Live } from "./Live";
 import { QuickLog } from "./QuickLog";
 import { SendWhatsApp } from "./SendWhatsApp";
+import { NoticeEditor } from "./NoticeEditor";
 import { markSeenAction, updateLeadAction, logActivityAction, flagLeadsAction } from "@/app/actions";
 import { ACTIVITY_KINDS, LETTERS, STATUSES, fieldLabel, statusOf, letterOf } from "@/lib/constants";
 import { chain, nextLetter } from "@/lib/letters";
@@ -41,6 +42,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
   office: { name: string; refPrefix: string }; signoff: { name: string; cell: string };
 }) {
   const [sending, setSending] = useState(false);
+  const [letterEdit, setLetterEdit] = useState<string | null>(null);
   const issued = notices.filter((x) => !x.voided);
   const router = useRouter();
   const [logOpen, setLogOpen] = useState<null | { kind: string }>(null);
@@ -84,13 +86,23 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
   const ch = chain(notices);
   const nx = nextLetter(notices, lead.status);
 
+  // Notes (comments) are kept apart from the activity log and the audit trail of field changes.
+  const [tab, setTab] = useState<"notes" | "activity" | "changes">("notes");
+  type HItem = { t: "a"; at: string; userId: number | null; userName: string; userColor: string; a: Act } | { t: "c"; at: string; userId: number | null; userName: string; userColor: string; c: Chg };
+  const byTab = useMemo(() => {
+    const a: HItem[] = activities.map((x) => ({ t: "a" as const, at: x.at, userId: x.userId, userName: x.userName, userColor: x.userColor, a: x }));
+    const c: HItem[] = changes.map((x) => ({ t: "c" as const, at: x.at, userId: x.userId, userName: x.userName, userColor: x.userColor, c: x }));
+    return {
+      notes: a.filter((x) => x.t === "a" && x.a.kind === "note"),
+      activity: a.filter((x) => x.t === "a" && x.a.kind !== "note"),
+      changes: c,
+    };
+  }, [activities, changes]);
+  const unseenIn = (list: HItem[]) => list.filter((x) => x.userId !== me.id && Date.parse(x.at) > Date.parse(seenAt)).length;
   const history = useMemo(() => {
-    const items = [
-      ...activities.map((a) => ({ t: "a" as const, at: a.at, userId: a.userId, userName: a.userName, userColor: a.userColor, a })),
-      ...changes.map((c) => ({ t: "c" as const, at: c.at, userId: c.userId, userName: c.userName, userColor: c.userColor, c })),
-    ].sort((x, y) => y.at.localeCompare(x.at));
+    const items = [...byTab[tab]].sort((x, y) => y.at.localeCompare(x.at));
     return historyBy === "all" ? items : items.filter((i) => i.userId === historyBy);
-  }, [activities, changes, historyBy]);
+  }, [byTab, tab, historyBy]);
 
   const call = () => sessionStorage.setItem("pendingCall", JSON.stringify({ leadId: lead.id, at: Date.now() }));
 
@@ -98,6 +110,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
     if (!note.trim()) return;
     const input = { leadId: lead.id, kind: "note", note: note.trim(), clientId: newClientId(), at: new Date().toISOString() };
     setNote("");
+    setTab("notes");
     start(async () => {
       if (!navigator.onLine) { await queueLog(input); return; }
       await logActivityAction(input);
@@ -109,7 +122,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
     { key: "status", label: "Status", value: lead.status },
     { key: "contactPerson", label: "Contact person", value: lead.contactPerson },
     { key: "phones", label: "Phone", value: lead.phones, type: "tel" },
-    { key: "insuredPersons", label: "Insured persons", value: lead.insuredPersons?.toString() ?? "", type: "number" },
+    { key: "insuredPersons", label: "IPs (insured persons)", value: lead.insuredPersons?.toString() ?? "", type: "number" },
     { key: "eobiNo", label: "EOBI reg. no.", value: lead.eobiNo },
     { key: "nextFollowUp", label: "Next follow-up", value: lead.nextFollowUp ?? "", type: "date" },
     { key: "location", label: "Building / market", value: lead.location },
@@ -166,11 +179,12 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
             {LETTERS.map((L) => {
               const n = ch[L.key];
               return (
-                <div key={L.key} className="flex min-w-0 flex-col gap-1">
-                  <span className="h-1 rounded" style={{ background: n ? L.color : "#E4E8E3" }} />
-                  <span className="truncate text-[11px] font-bold text-muted">{CHAIN_LABEL[L.key]}</span>
-                  <span className="truncate text-[13px] font-semibold">{n ? <>{n.refNo} <span className="font-normal text-muted">· {dmy(n.issueDate)}</span></> : <span className="text-muted">Not sent</span>}</span>
-                </div>
+                <button key={L.key} onClick={() => setLetterEdit(L.key)} aria-label={n ? `Edit ${L.label}` : `Record ${L.label} sent on paper`}
+                  className="flex min-w-0 flex-col gap-1 rounded-lg p-1 text-left hover:bg-paper">
+                  <span className="h-1 w-full rounded" style={{ background: n ? L.color : "#E4E8E3" }} />
+                  <span className="flex w-full items-center justify-between gap-1"><span className="truncate text-[11px] font-bold text-muted">{CHAIN_LABEL[L.key]}</span><Icon name="edit" size={12} className="shrink-0 text-muted" /></span>
+                  <span className="w-full truncate text-[13px] font-semibold">{n ? <>{n.refNo} <span className="font-normal text-muted">· {dmy(n.issueDate)}</span></> : <span className="text-muted">Not sent</span>}</span>
+                </button>
               );
             })}
           </div>
@@ -230,7 +244,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           <EditForm fields={fields} onDone={() => { setEditing(false); router.refresh(); }} leadId={lead.id} />
         ) : (
           <div className="card overflow-hidden lg:grid lg:grid-cols-2">
-            {fields.filter((f) => f.value || latestUnseen.has(f.key) || ["status", "contactPerson", "phones"].includes(f.key)).map((f) => {
+            {fields.filter((f) => f.value || latestUnseen.has(f.key) || ["status", "contactPerson", "phones", "insuredPersons"].includes(f.key)).map((f) => {
               const u = latestUnseen.get(f.key);
               return (
                 <div key={f.key} className="flex gap-2.5 border-b border-[#F1F3F0] py-2.5 pr-3 last:border-0" style={{ background: u ? "#F3FAF9" : undefined }}>
@@ -253,9 +267,20 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
 
       {/* history */}
       <div className="flex flex-col gap-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:pr-1">
-        <div className="hidden lg:block">{composer("inline")}</div>
-        <div className="flex items-center justify-between pt-2 lg:pt-0">
-          <h2 className="font-display text-[16px] font-semibold">History</h2>
+        {tab === "notes" ? <div className="hidden lg:block">{composer("inline")}</div> : null}
+        <div role="tablist" aria-label="Notes and history" className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-[#E9ECE8] p-1 lg:mt-0">
+          {([["notes", "Notes"], ["activity", "Activity"], ["changes", "Changes"]] as const).map(([k, l]) => {
+            const fresh = unseenIn(byTab[k]);
+            return (
+              <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                className={`flex min-h-10 flex-wrap items-center justify-center gap-x-1.5 rounded-lg px-1 text-[13px] font-semibold ${tab === k ? "bg-white text-ink shadow-sm" : "text-soft"}`}>
+                {l}<span className={`rounded-full px-1.5 text-[11px] ${fresh ? "bg-[#0F766E] text-white" : "text-muted"}`}>{fresh ? `${fresh} new` : byTab[k].length}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[12px] text-muted">{tab === "notes" ? "Comments from the team" : tab === "activity" ? "Calls, visits, letters and sends" : "Every field change: who, when, from what"}</span>
           <div className="flex gap-1.5">
             <button onClick={() => setHistoryBy("all")} className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${historyBy === "all" ? "bg-ink text-white" : "bg-white text-soft"}`}>All</button>
             {members.map((m) => (
@@ -289,7 +314,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
               </li>
             );
           })}
-          {history.length === 0 ? <li className="text-[13px] text-muted">Nothing yet.</li> : null}
+          {history.length === 0 ? <li className="text-[13px] text-muted">{tab === "notes" ? "No notes yet. Add one below." : tab === "activity" ? "No calls, visits or letters yet." : "No changes yet."}</li> : null}
         </ol>
       </div>
       </div>
@@ -299,8 +324,12 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
         <div className="mx-auto max-w-xl">{composer("fixed")}</div>
       </div>
 
+      {letterEdit ? (
+        <NoticeEditor leadId={lead.id} type={letterEdit} notice={(() => { const n = issued.filter((x) => x.type === letterEdit).sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0]; return n ? { id: n.id, type: n.type, refNo: n.refNo, issueDate: n.issueDate } : null; })()}
+          today={today} refPrefix={office.refPrefix} onClose={(changed) => { setLetterEdit(null); if (changed) router.refresh(); }} />
+      ) : null}
       {sending ? <SendWhatsApp lead={{ id: lead.id, name: lead.name, phones: lead.phones }} notices={issued} office={office} signoff={signoff} onClose={() => { setSending(false); router.refresh(); }} /> : null}
-      {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status }} today={today} initialKind={logOpen.kind} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
+      {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons }} today={today} initialKind={logOpen.kind} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
     </div>
   );
 }

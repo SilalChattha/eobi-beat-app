@@ -33,3 +33,27 @@ export async function changeBatchDateAction(batchId: number, issueDate: string):
     return { error: (e as Error).message };
   }
 }
+
+export async function editNoticeAction(noticeId: number, issueDate: string, refNo: string): Promise<{ ok?: true; error?: string }> {
+  const me = await requireMe();
+  const { editNotice } = await import("@/lib/notices");
+  try { await editNotice(me, noticeId, { issueDate, refNo }); } catch (e) { return { error: (e as Error).message }; }
+  revalidatePath("/leads"); revalidatePath("/notices"); revalidatePath("/");
+  return { ok: true };
+}
+
+export async function removeNoticeAction(noticeId: number): Promise<{ ok?: true; error?: string }> {
+  const me = await requireMe();
+  const { removeNotice } = await import("@/lib/notices");
+  try { await removeNotice(me, noticeId); } catch (e) { return { error: (e as Error).message }; }
+  revalidatePath("/leads"); revalidatePath("/notices"); revalidatePath("/");
+  return { ok: true };
+}
+
+export async function addPastNoticeAction(leadId: number, type: string, issueDate: string, refNo: string): Promise<{ ok?: true; error?: string }> {
+  const me = await requireMe();
+  const { addPastNotice } = await import("@/lib/notices");
+  try { await addPastNotice(me, leadId, { type: type as LetterKey, issueDate, refNo }); } catch (e) { return { error: (e as Error).message }; }
+  revalidatePath("/leads"); revalidatePath("/");
+  return { ok: true };
+}

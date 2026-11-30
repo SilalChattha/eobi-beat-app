@@ -2,6 +2,7 @@
 import { useState, useTransition } from "react";
 import { ACTIVITY_KINDS, CATEGORY_GROUPS, statusOf, suggestStatus } from "@/lib/constants";
 import { Icon } from "./Icon";
+import { useBackClose } from "./useBackClose";
 import { addDays } from "@/lib/dates";
 import { logActivityAction } from "@/app/actions";
 import { newClientId, queueLog } from "@/lib/outbox";
@@ -14,11 +15,13 @@ const FOLLOWS = [
 ];
 
 /** The 5-second update: type, outcome, note, follow-up, suggested status. */
-export function QuickLog({ lead, today, initialKind, onClose }: { lead: { id: number; name: string; status: string }; today: string; initialKind: string; onClose: () => void }) {
+export function QuickLog({ lead, today, initialKind, onClose }: { lead: { id: number; name: string; status: string; ips?: number | null }; today: string; initialKind: string; onClose: () => void }) {
+  useBackClose(onClose);
   const [kind, setKind] = useState(initialKind);
   const [cats, setCats] = useState<string[]>([]);
   const toggleCat = (c: string) => setCats((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]));
   const [note, setNote] = useState("");
+  const [ips, setIps] = useState("");
   const [follow, setFollow] = useState<number | null | "pick">(3);
   const [pickDate, setPickDate] = useState(addDays(today, 3));
   const [applyStatus, setApplyStatus] = useState(true);
@@ -33,6 +36,7 @@ export function QuickLog({ lead, today, initialKind, onClose }: { lead: { id: nu
     const followUp = follow === "pick" ? pickDate : follow === null ? null : addDays(today, follow);
     const input = {
       leadId: lead.id, kind, categories: cats, note: note.trim(), followUp,
+      insuredPersons: ips.trim() ? Math.max(0, Math.round(Number(ips))) : undefined,
       status: showSuggest && applyStatus ? suggested : null, clientId: newClientId(), at: new Date().toISOString(),
     };
     if (!navigator.onLine) {
@@ -90,6 +94,11 @@ export function QuickLog({ lead, today, initialKind, onClose }: { lead: { id: nu
             </div>
           ))}
         </div>
+        <label className="flex items-center gap-3">
+          <span className="label shrink-0">IPs counted</span>
+          <input className="input w-28" type="number" inputMode="numeric" min={0} value={ips} onChange={(e) => setIps(e.target.value)} placeholder={lead.ips != null ? String(lead.ips) : "e.g. 12"} />
+          <span className="text-[12px] text-muted">{lead.ips != null ? `Now ${lead.ips}` : "Optional"}</span>
+        </label>
         <label className="flex flex-col gap-1.5">
           <span className="label">Note</span>
           <textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Who you spoke to, staff count, what they promised… @mention a colleague" />
@@ -111,7 +120,7 @@ export function QuickLog({ lead, today, initialKind, onClose }: { lead: { id: nu
           </button>
         ) : null}
         {done ? <p className="text-[13px] font-medium text-amber-800">{done}</p> : null}
-        <button className="btn btn-primary mb-2" disabled={pending || (!cats.length && !note.trim())} onClick={save}>{pending ? "Saving…" : "Save update"}</button>
+        <button className="btn btn-primary mb-2" disabled={pending || (!cats.length && !note.trim() && !ips.trim())} onClick={save}>{pending ? "Saving…" : "Save update"}</button>
       </div>
     </div>
   );

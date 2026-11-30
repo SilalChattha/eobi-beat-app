@@ -257,6 +257,7 @@ export async function createLeadAction(_: FormState, form: FormData): Promise<Fo
     beatId: camp.beatId, campaignId, name, phones,
     address: String(form.get("address") || "").trim(), location: String(form.get("location") || "").trim(),
     area: String(form.get("area") || "").trim(), contactPerson: String(form.get("contactPerson") || "").trim(),
+    insuredPersons: String(form.get("insuredPersons") || "").trim() ? Math.max(0, Math.round(Number(form.get("insuredPersons")))) || 0 : null,
     updatedBy: me.id,
   }).returning();
   await db.insert(activities).values({ leadId: l.id, userId: me.id, kind: "note", note: "Added this business" });

@@ -63,7 +63,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     id: schema.leads.id, name: schema.leads.name, address: schema.leads.address, location: schema.leads.location, area: schema.leads.area,
     phones: schema.leads.phones, status: schema.leads.status, nextFollowUp: schema.leads.nextFollowUp, campaignId: schema.leads.campaignId,
     contactPerson: schema.leads.contactPerson, eobiNo: schema.leads.eobiNo, rowIndex: schema.leads.rowIndex,
-    starred: schema.leads.starred, resolved: sql<boolean>`${schema.leads.resolvedAt} is not null`,
+    starred: schema.leads.starred, resolved: sql<boolean>`${schema.leads.resolvedAt} is not null`, insuredPersons: schema.leads.insuredPersons,
     // categories are also saved as readable text ("Spoke to manager · Plan B"), which is the simplest thing to match on
     planB: sql<boolean>`exists (select 1 from activities a where a.lead_id = "leads"."id" and a.outcome like '%Plan B%')`,
   }).from(schema.leads).where(where) : [];

@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Icon } from "./Icon";
 import { StatusPill } from "./ui";
@@ -8,6 +8,7 @@ import { BulkFlags } from "./BulkFlags";
 import { nextLetter, type NoticeLite } from "@/lib/letters";
 import { letterOf } from "@/lib/constants";
 import { daysBetween, niceDate } from "@/lib/dates";
+import { buildingNamer, buildingOf, floorLabel, parseUnit, vicinityOf } from "@/lib/places";
 
 const TITLES: Record<string, string> = { due: "Letters due", unseen: "New from team", followup: "Follow-ups due" };
 const COLS = "lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_150px_120px_90px]";
@@ -16,8 +17,12 @@ const COLS_SEL = "lg:grid-cols-[24px_minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.
 type Row = {
   id: number; name: string; address: string; location: string; area: string; phones: string; status: string;
   nextFollowUp: string | null; campaignId: number | null; contactPerson: string; eobiNo: string; rowIndex: number;
-  starred: boolean; resolved: boolean; planB: boolean;
+  starred: boolean; resolved: boolean; planB: boolean; insuredPersons: number | null;
 };
+
+type GroupBy = "building" | "area" | "none";
+type Sub = { key: string; label: string; rows: number[] };
+type Group = { key: string; title: string; sub: string; ids: number[]; subs: Sub[] };
 
 const FILTERS: { key: string; label: string }[] = [
   { key: "all", label: "All" },
@@ -49,6 +54,22 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
     return m;
   }, [notices]);
   const unseenSet = useMemo(() => new Set(unseen), [unseen]);
+
+  // where each business is: building (spellings merged), floor/suite, vicinity
+  const places = useMemo(() => {
+    const raw = leads.map((l) => buildingOf(l.location, l.address));
+    const name = buildingNamer(raw);
+    const m = new Map<number, { building: string; floor: number | null; suite: string | null; sort: number; vicinity: string }>();
+    leads.forEach((l, i) => {
+      const building = name(raw[i]);
+      const u = parseUnit(l.address, !!building);
+      m.set(l.id, { building, floor: u.floor, suite: u.suite, sort: u.sort, vicinity: vicinityOf(l.area, l.address) });
+    });
+    return m;
+  }, [leads]);
+  const [groupBy, setGroupByState] = useState<GroupBy>("building");
+  useEffect(() => { try { const g = localStorage.getItem("beat-groupby") as GroupBy | null; if (g) setGroupByState(g); } catch {} }, []);
+  const setGroupBy = (g: GroupBy) => { setGroupByState(g); try { localStorage.setItem("beat-groupby", g); } catch {} };
 
   const enriched = useMemo(() => leads.map((l) => {
     const ns = byLead.get(l.id) ?? [];
@@ -82,24 +103,57 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         case "all": return true;
         default: return l.status === filter;
       }
-    }).sort((a, b) => a.location.localeCompare(b.location) || a.rowIndex - b.rowIndex || a.name.localeCompare(b.name));
-  }, [enriched, q, filter, today]);
-
-  const groupAll = useMemo(() => {
-    const g = new Map<string, typeof shown>();
-    shown.forEach((l) => { const k = l.location || l.area || "Other"; if (!g.has(k)) g.set(k, []); g.get(k)!.push(l); });
-    return g;
-  }, [shown]);
-
-  const groups = useMemo(() => {
-    const g = new Map<string, typeof shown>();
-    shown.slice(0, limit).forEach((l) => {
-      const k = l.location || l.area || "Other";
-      if (!g.has(k)) g.set(k, []);
-      g.get(k)!.push(l);
+    }).sort((a, b) => {
+      const pa = places.get(a.id)!, pb = places.get(b.id)!;
+      if (groupBy === "none") return a.name.localeCompare(b.name);
+      return pa.vicinity.localeCompare(pb.vicinity) || Number(!pa.building) - Number(!pb.building) || pa.building.localeCompare(pb.building) || pa.sort - pb.sort || a.name.localeCompare(b.name);
     });
-    return [...g.entries()];
-  }, [shown, limit]);
+  }, [enriched, q, filter, today, places, groupBy]);
+
+  /** Building mode: building → floors. Area mode: vicinity → buildings. Businesses outside a building group by vicinity. */
+  const groupList = useMemo<Group[]>(() => {
+    if (groupBy === "none") return [{ key: "all", title: "", sub: "", ids: shown.map((l) => l.id), subs: [] }];
+    const out = new Map<string, Group>();
+    for (const l of shown) {
+      const p = places.get(l.id)!;
+      let gk: string, title: string, sub: string, sk: string, sl: string;
+      if (groupBy === "building") {
+        gk = p.building ? `b:${p.building}` : `v:${p.vicinity}`;
+        title = p.building || p.vicinity;
+        sub = p.building ? p.vicinity : "Not in a building";
+        sk = p.building ? String(p.floor) : "";
+        sl = p.building ? floorLabel(p.floor) : "";
+      } else {
+        gk = `v:${p.vicinity}`; title = p.vicinity; sub = "";
+        sk = p.building || "~"; sl = p.building || "Not in a building";
+      }
+      if (!out.has(gk)) out.set(gk, { key: gk, title, sub, ids: [], subs: [] });
+      const g = out.get(gk)!;
+      g.ids.push(l.id);
+      if (sk) {
+        let s2 = g.subs.find((x) => x.key === sk);
+        if (!s2) { s2 = { key: sk, label: sl, rows: [] }; g.subs.push(s2); }
+        s2.rows.push(l.id);
+      }
+    }
+    // a building with one floor (or floors unknown) doesn't need floor headings
+    for (const g of out.values()) if (g.subs.length === 1 && (groupBy === "building" || g.subs[0].key === "~")) g.subs = [];
+    return [...out.values()];
+  }, [shown, places, groupBy]);
+  const byId = useMemo(() => new Map(enriched.map((l) => [l.id, l])), [enriched]);
+  const rowsOf = (ids: number[]) => ids.map((id) => byId.get(id)!).filter(Boolean);
+  // show a page at a time: cut the grouped list after `limit` rows
+  const visible = useMemo(() => {
+    let left = limit;
+    const res: Group[] = [];
+    for (const g of groupList) {
+      if (left <= 0) break;
+      const ids = g.ids.slice(0, left);
+      left -= ids.length;
+      res.push({ ...g, ids, subs: g.subs.map((x) => ({ ...x, rows: x.rows.filter((id) => ids.includes(id)) })).filter((x) => x.rows.length) });
+    }
+    return res;
+  }, [groupList, limit]);
 
   const toggle = (id: number) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allIn = (rows: { id: number }[]) => rows.length > 0 && rows.every((r) => sel.has(r.id));
@@ -113,6 +167,53 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
   const picked = enriched.filter((l) => sel.has(l.id));
   const tally: Record<string, number> = {};
   picked.forEach((p) => { const k = p.next ? letterOf(p.next).label : "Nothing due"; tally[k] = (tally[k] ?? 0) + 1; });
+
+  const unitChip = (id: number) => {
+    const p = places.get(id);
+    if (!p || (p.floor === null && !p.suite)) return null;
+    const f = p.floor === null ? "" : p.floor < 0 ? "B" : p.floor === 0 ? "G" : p.floor === 0.5 ? "M" : `F${p.floor}`;
+    return <span className="shrink-0 rounded bg-[#EEF1ED] px-1.5 py-px text-[10px] font-bold text-soft" title={`${floorLabel(p.floor)}${p.suite ? `, suite ${p.suite}` : ""}`}>{[f, p.suite].filter(Boolean).join(" · ")}</span>;
+  };
+
+  const renderRow = (l: (typeof enriched)[number]) => {
+            const on = sel.has(l.id);
+            const inner = (
+              <>
+                <span className="min-w-0 flex-1 lg:flex-none">
+                  <span className="flex items-center gap-1.5">
+                    {l.unseen ? <span className="h-2 w-2 shrink-0 rounded-full bg-[#0F766E]" title="New activity from your team" /> : null}
+                    {l.starred ? <Icon name="star" size={14} strokeWidth={2.4} className="shrink-0 fill-[#F59E0B] text-[#D97706]" /> : null}
+                    {l.planB ? <span className="shrink-0 rounded bg-[#EDE9FE] px-1.5 py-px text-[10px] font-bold text-[#5B21B6]">PLAN B</span> : null}
+                    <span className="truncate text-[15px] font-semibold lg:text-[14px]">{l.name}</span>
+                  </span>
+                  <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
+                    {unitChip(l.id)}
+                    <span className="truncate">{l.address || l.area}</span>
+                  </span>
+                </span>
+                <span className="hidden min-w-0 truncate text-[13px] text-soft lg:block">{[places.get(l.id)?.building, places.get(l.id)?.vicinity].filter(Boolean).join(" · ") || "—"}{l.insuredPersons != null ? <span className="ml-1.5 text-[11px] text-muted">· {l.insuredPersons} IPs</span> : null}</span>
+                <span className="hidden min-w-0 lg:block">
+                  <span className="block truncate text-[13px]">{l.contactPerson || <span className="text-muted">—</span>}</span>
+                  {l.phones ? <span className="block truncate text-[12px] text-muted">{l.phones}</span> : null}
+                </span>
+                <span className="flex shrink-0 flex-col items-end gap-1 lg:items-start">
+                  {l.resolved ? <span className="inline-flex items-center gap-1 rounded-md bg-[#F1F3F0] px-2 py-0.5 text-[11px] font-semibold text-muted"><Icon name="resolve" size={12} />Resolved</span> : <StatusPill status={l.status} />}
+                  {l.next ? <span className="text-[11px] text-muted lg:hidden">Next: <b className="font-semibold text-ink">{letterOf(l.next).short}</b></span> : null}
+                </span>
+                <span className="hidden text-[13px] lg:block">{l.next ? letterOf(l.next).short : <span className="text-muted">—</span>}{l.letterDue ? <span className="ml-1.5 rounded bg-[#FFF1D6] px-1.5 py-px text-[10px] font-bold text-[#7A4300]">DUE</span> : null}</span>
+                <span className={`hidden text-[13px] lg:block ${l.nextFollowUp && l.nextFollowUp <= today ? "font-semibold text-[#A3340F]" : "text-soft"}`}>{l.nextFollowUp ? niceDate(l.nextFollowUp) : <span className="text-muted">—</span>}</span>
+              </>
+            );
+            return (
+              <div key={l.id} className={`flex w-full items-center gap-1 border-b border-line py-1 pl-2.5 pr-5 lg:grid ${COLS_SEL} lg:gap-4 lg:py-1 lg:pl-5 ${on ? "bg-brand-wash" : "bg-white hover:bg-[#FAFBF9]"}`}>
+                <button onClick={() => toggle(l.id)} aria-label={on ? `Deselect ${l.name}` : `Select ${l.name}`} aria-pressed={on} className="flex h-11 w-11 shrink-0 items-center justify-center lg:h-8 lg:w-6">
+                  {on ? <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-brand text-white"><Icon name="check" size={14} strokeWidth={3} /></span>
+                      : <span className={`h-6 w-6 rounded-[7px] border-2 bg-white ${l.next ? "border-[#B8C0B9]" : "border-dashed border-[#CDD3CC]"}`} />}
+                </button>
+                <Link href={`/leads/${l.id}`} className="flex min-w-0 flex-1 items-center gap-3 py-2 lg:contents">{inner}</Link>
+              </div>
+            );
+          };
 
   return (
     <div>
@@ -149,6 +250,14 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         </div>
       </div>
 
+      <div className="mx-5 mb-2 flex items-center gap-2 lg:mx-0">
+        <span className="text-[12px] font-semibold text-muted">Group by</span>
+        <div role="radiogroup" aria-label="Group by" className="flex rounded-lg bg-[#E9ECE8] p-0.5">
+          {([["building", "Building"], ["area", "Area"], ["none", "None"]] as const).map(([k, l]) => (
+            <button key={k} role="radio" aria-checked={groupBy === k} onClick={() => setGroupBy(k)} className={`min-h-8 rounded-md px-3 text-[12px] font-semibold ${groupBy === k ? "bg-white text-ink shadow-sm" : "text-soft"}`}>{l}</button>
+          ))}
+        </div>
+      </div>
       <div className="mx-5 mb-2 flex items-center gap-3 rounded-xl border border-line bg-white px-3 py-2 lg:mx-0" style={sel.size ? { borderColor: "#9CC7AE", background: "#F1F8F3" } : undefined}>
         <span className="flex-1 text-[13px] text-soft">{sel.size ? <><b className="text-ink">{sel.size}</b> selected{!allShownSelected ? ` of ${shown.length}` : ""}</> : <>{shown.length} shown</>}</span>
         {shown.length ? <button onClick={() => toggleMany(shown)} className="text-[13px] font-semibold text-brand">{allShownSelected ? "Deselect all" : `Select all ${shown.length}`}</button> : null}
@@ -163,50 +272,34 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         )}
         {["Business", "Building / area", "Contact", "Status", "Next letter", "Follow-up"].map((h) => <span key={h} className="label">{h}</span>)}
       </div>
-      {groups.map(([name, rows]) => (
-        <section key={name}>
-          <div className="flex items-center justify-between border-t border-line bg-[#EDF0EB] px-5 py-2 lg:border-t-0 lg:py-1.5">
-            <span className="truncate text-[12px] font-bold uppercase tracking-wide text-soft lg:text-[11px]">{name} · {(groupAll.get(name) ?? rows).length}</span>
-            <button onClick={() => toggleMany(groupAll.get(name) ?? rows)} className="text-[13px] font-semibold text-brand">{allIn(groupAll.get(name) ?? rows) ? "Deselect" : "Select all"} {(groupAll.get(name) ?? rows).length}</button>
-          </div>
-          {rows.map((l) => {
-            const on = sel.has(l.id);
-            const inner = (
-              <>
-                <span className="min-w-0 flex-1 lg:flex-none">
-                  <span className="flex items-center gap-1.5">
-                    {l.unseen ? <span className="h-2 w-2 shrink-0 rounded-full bg-[#0F766E]" title="New activity from your team" /> : null}
-                    {l.starred ? <Icon name="star" size={14} strokeWidth={2.4} className="shrink-0 fill-[#F59E0B] text-[#D97706]" /> : null}
-                    {l.planB ? <span className="shrink-0 rounded bg-[#EDE9FE] px-1.5 py-px text-[10px] font-bold text-[#5B21B6]">PLAN B</span> : null}
-                    <span className="truncate text-[15px] font-semibold lg:text-[14px]">{l.name}</span>
-                  </span>
-                  <span className="block truncate text-[12px] text-muted">{l.address || l.area}</span>
+      {visible.map((g) => {
+        const all = rowsOf(groupList.find((x) => x.key === g.key)?.ids ?? g.ids);
+        return (
+          <section key={g.key}>
+            {groupBy !== "none" ? (
+              <div className="flex items-center justify-between gap-3 border-t border-line bg-[#EDF0EB] px-5 py-2 lg:border-t-0 lg:py-1.5">
+                <span className="min-w-0">
+                  <span className="block truncate text-[12px] font-bold uppercase tracking-wide text-soft lg:text-[11px]">{g.title} · {all.length}</span>
+                  {g.sub ? <span className="block truncate text-[11px] text-muted">{g.sub}</span> : null}
                 </span>
-                <span className="hidden min-w-0 truncate text-[13px] text-soft lg:block">{[l.location, l.area].filter(Boolean).join(" · ") || "—"}</span>
-                <span className="hidden min-w-0 lg:block">
-                  <span className="block truncate text-[13px]">{l.contactPerson || <span className="text-muted">—</span>}</span>
-                  {l.phones ? <span className="block truncate text-[12px] text-muted">{l.phones}</span> : null}
-                </span>
-                <span className="flex shrink-0 flex-col items-end gap-1 lg:items-start">
-                  {l.resolved ? <span className="inline-flex items-center gap-1 rounded-md bg-[#F1F3F0] px-2 py-0.5 text-[11px] font-semibold text-muted"><Icon name="resolve" size={12} />Resolved</span> : <StatusPill status={l.status} />}
-                  {l.next ? <span className="text-[11px] text-muted lg:hidden">Next: <b className="font-semibold text-ink">{letterOf(l.next).short}</b></span> : null}
-                </span>
-                <span className="hidden text-[13px] lg:block">{l.next ? letterOf(l.next).short : <span className="text-muted">—</span>}{l.letterDue ? <span className="ml-1.5 rounded bg-[#FFF1D6] px-1.5 py-px text-[10px] font-bold text-[#7A4300]">DUE</span> : null}</span>
-                <span className={`hidden text-[13px] lg:block ${l.nextFollowUp && l.nextFollowUp <= today ? "font-semibold text-[#A3340F]" : "text-soft"}`}>{l.nextFollowUp ? niceDate(l.nextFollowUp) : <span className="text-muted">—</span>}</span>
-              </>
-            );
-            return (
-              <div key={l.id} className={`flex w-full items-center gap-1 border-b border-line py-1 pl-2.5 pr-5 lg:grid ${COLS_SEL} lg:gap-4 lg:py-1 lg:pl-5 ${on ? "bg-brand-wash" : "bg-white hover:bg-[#FAFBF9]"}`}>
-                <button onClick={() => toggle(l.id)} aria-label={on ? `Deselect ${l.name}` : `Select ${l.name}`} aria-pressed={on} className="flex h-11 w-11 shrink-0 items-center justify-center lg:h-8 lg:w-6">
-                  {on ? <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-brand text-white"><Icon name="check" size={14} strokeWidth={3} /></span>
-                      : <span className={`h-6 w-6 rounded-[7px] border-2 bg-white ${l.next ? "border-[#B8C0B9]" : "border-dashed border-[#CDD3CC]"}`} />}
-                </button>
-                <Link href={`/leads/${l.id}`} className="flex min-w-0 flex-1 items-center gap-3 py-2 lg:contents">{inner}</Link>
+                <button onClick={() => toggleMany(all)} className="shrink-0 text-[13px] font-semibold text-brand">{allIn(all) ? "Deselect" : "Select all"} {all.length}</button>
               </div>
-            );
-          })}
-        </section>
-      ))}
+            ) : null}
+            {g.subs.length ? g.subs.map((sub) => {
+              const subAll = rowsOf(groupList.find((x) => x.key === g.key)?.subs.find((x) => x.key === sub.key)?.rows ?? sub.rows);
+              return (
+                <div key={sub.key}>
+                  <div className="flex items-center justify-between gap-3 border-b border-line bg-[#F7F8F6] py-1.5 pl-12 pr-5 lg:pl-14">
+                    <span className="truncate text-[12px] font-semibold text-soft">{sub.label} <span className="font-normal text-muted">· {subAll.length}</span></span>
+                    <button onClick={() => toggleMany(subAll)} className="shrink-0 text-[12px] font-semibold text-brand">{allIn(subAll) ? "Deselect" : groupBy === "building" ? "Select floor" : "Select"}</button>
+                  </div>
+                  {rowsOf(sub.rows).map(renderRow)}
+                </div>
+              );
+            }) : rowsOf(g.ids).map(renderRow)}
+          </section>
+        );
+      })}
       </div>
       {shown.length > limit ? <div className="p-4 text-center"><button className="btn btn-ghost" onClick={() => setLimit(limit + 250)}>Show more ({shown.length - limit})</button></div> : null}
       {shown.length === 0 ? <p className="p-8 text-center text-[14px] text-muted">No businesses match.</p> : null}
