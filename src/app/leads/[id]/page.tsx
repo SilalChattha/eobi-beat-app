@@ -3,6 +3,7 @@ import { requireMe } from "@/lib/session";
 import { leadFile } from "@/lib/server";
 import { LeadView } from "@/components/LeadView";
 import { todayPK } from "@/lib/dates";
+import { Shell } from "@/components/AppShell";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   try { f = await leadFile(me, Number(id)); } catch { notFound(); }
   const iso = (d: Date) => d.toISOString();
   return (
+    <Shell bottomNav={false}>
     <LeadView
       me={{ id: me.id, name: me.name, color: me.color }}
       today={todayPK()}
@@ -29,5 +31,6 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       seenAt={f.seenAt}
       members={f.members}
     />
+    </Shell>
   );
 }

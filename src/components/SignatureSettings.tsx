@@ -64,7 +64,7 @@ export function SignatureSettings({ initial }: { initial: { dataUrl: string | nu
   const checker = { backgroundColor: "#FAFBF9", backgroundImage: "linear-gradient(45deg,#EEF1ED 25%,transparent 25%,transparent 75%,#EEF1ED 75%),linear-gradient(45deg,#EEF1ED 25%,transparent 25%,transparent 75%,#EEF1ED 75%)", backgroundSize: "16px 16px", backgroundPosition: "0 0,8px 8px" };
 
   return (
-    <div className="flex flex-col gap-3 px-4">
+    <div className="flex flex-col gap-3 px-4 lg:px-0">
       <div className="card flex flex-col gap-3 p-3">
         <div className="flex h-28 items-center justify-center rounded-xl border border-dashed border-[#C9CFC8]" style={checker}>
           {dataUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={dataUrl} alt="Your signature" style={{ width }} className="max-h-24 object-contain" /> : <span className="text-[13px] text-muted">No signature yet</span>}

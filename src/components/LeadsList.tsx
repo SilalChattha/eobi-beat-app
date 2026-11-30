@@ -6,7 +6,10 @@ import { Icon } from "./Icon";
 import { StatusPill } from "./ui";
 import { nextLetter, type NoticeLite } from "@/lib/letters";
 import { letterOf } from "@/lib/constants";
-import { daysBetween } from "@/lib/dates";
+import { daysBetween, niceDate } from "@/lib/dates";
+
+const COLS = "lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_150px_120px_90px]";
+const COLS_SEL = "lg:grid-cols-[24px_minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_150px_120px_90px]";
 
 type Row = {
   id: number; name: string; address: string; location: string; area: string; phones: string; status: string;
@@ -47,7 +50,8 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
     const ns = byLead.get(l.id) ?? [];
     const nx = nextLetter(ns, l.status);
     const last = ns.filter((n) => !n.voided).sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0];
-    const letterDue = !!nx.type && (!last || daysBetween(last.issueDate, today) >= 7);
+    // "due" = a letter went out a week or more ago and nothing has followed it
+    const letterDue = !!nx.type && !!last && daysBetween(last.issueDate, today) >= 7;
     return { ...l, next: nx.type, refs: ns.map((n) => n.refNo).join(" "), letterDue, unseen: unseenSet.has(l.id) };
   }), [leads, byLead, unseenSet, today]);
 
@@ -90,10 +94,10 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
 
   return (
     <div>
-      <div className="sticky top-0 z-20 flex flex-col gap-3 bg-paper px-5 pb-3 pt-4">
+      <div className="sticky top-0 z-20 flex flex-col gap-3 bg-paper px-5 pb-3 pt-4 lg:px-0">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="font-display text-2xl font-semibold">Leads</h1>
+            <h1 className="font-display text-2xl font-semibold lg:text-[28px]">Leads</h1>
             <label className="flex items-center gap-1 text-[13px] font-semibold text-brand">
               <span className="sr-only">List</span>
               <select value={campaignId ?? "all"} onChange={(e) => router.push(`/leads?c=${e.target.value}`)} className="max-w-[220px] bg-transparent outline-none">
@@ -107,12 +111,12 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
             <button onClick={() => { setSelecting(!selecting); setSel(new Set()); }} className="btn btn-ghost h-10 px-3.5 text-[14px]">{selecting ? "Done" : "Select"}</button>
           </div>
         </div>
-        <label className="flex h-11 items-center gap-2.5 rounded-[14px] border border-edge bg-white px-3.5">
+        <label className="flex h-11 items-center gap-2.5 rounded-[14px] border border-edge bg-white px-3.5 lg:max-w-md">
           <Icon name="search" size={18} className="text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, phone, building or ref no." className="flex-1 bg-transparent text-[15px] outline-none" />
           {q ? <button onClick={() => setQ("")} aria-label="Clear search"><Icon name="x" size={16} /></button> : null}
         </label>
-        <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">
+        <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 lg:mx-0 lg:flex-wrap lg:px-0">
           {FILTERS.map((f) => {
             const count = f.key === "due" ? enriched.filter((l) => l.letterDue).length : f.key === "unseen" ? unseen.length : null;
             return (
@@ -124,11 +128,16 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         </div>
       </div>
 
-      <div className="text-[12px] text-muted px-5 pb-1">{shown.length} shown</div>
+      <div className="px-5 pb-1 text-[12px] text-muted lg:px-0">{shown.length} shown</div>
+      <div className="lg:card lg:overflow-hidden">
+      <div className={`hidden border-b border-line bg-white px-5 py-2.5 lg:grid ${selecting ? COLS_SEL : COLS} lg:items-center lg:gap-4`}>
+        {selecting ? <span /> : null}
+        {["Business", "Building / area", "Contact", "Status", "Next letter", "Follow-up"].map((h) => <span key={h} className="label">{h}</span>)}
+      </div>
       {groups.map(([name, rows]) => (
         <section key={name}>
-          <div className="flex items-center justify-between border-t border-line bg-[#EDF0EB] px-5 py-2">
-            <span className="truncate text-[12px] font-bold uppercase tracking-wide text-soft">{name} · {rows.length}</span>
+          <div className="flex items-center justify-between border-t border-line bg-[#EDF0EB] px-5 py-2 lg:border-t-0 lg:py-1.5">
+            <span className="truncate text-[12px] font-bold uppercase tracking-wide text-soft lg:text-[11px]">{name} · {rows.length}</span>
             {selecting ? <button onClick={() => selectGroup(rows)} className="text-[13px] font-semibold text-brand">Select all</button> : null}
           </div>
           {rows.map((l) => {
@@ -139,33 +148,41 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
                   on ? <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] bg-brand text-white"><Icon name="check" size={14} strokeWidth={3} /></span>
                      : <span className={`h-6 w-6 shrink-0 rounded-[7px] border-2 ${l.next ? "border-[#B8C0B9]" : "border-dashed border-[#CDD3CC]"}`} />
                 ) : null}
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 flex-1 lg:flex-none">
                   <span className="flex items-center gap-1.5">
                     {l.unseen ? <span className="h-2 w-2 shrink-0 rounded-full bg-[#0F766E]" title="New activity from your team" /> : null}
-                    <span className="truncate text-[15px] font-semibold">{l.name}</span>
+                    <span className="truncate text-[15px] font-semibold lg:text-[14px]">{l.name}</span>
                   </span>
                   <span className="block truncate text-[12px] text-muted">{l.address || l.area}</span>
                 </span>
-                <span className="flex shrink-0 flex-col items-end gap-1">
-                  <StatusPill status={l.status} />
-                  {l.next ? <span className="text-[11px] text-muted">Next: <b className="font-semibold text-ink">{letterOf(l.next).short}</b></span> : null}
+                <span className="hidden min-w-0 truncate text-[13px] text-soft lg:block">{[l.location, l.area].filter(Boolean).join(" · ") || "—"}</span>
+                <span className="hidden min-w-0 lg:block">
+                  <span className="block truncate text-[13px]">{l.contactPerson || <span className="text-muted">—</span>}</span>
+                  {l.phones ? <span className="block truncate text-[12px] text-muted">{l.phones}</span> : null}
                 </span>
+                <span className="flex shrink-0 flex-col items-end gap-1 lg:items-start">
+                  <StatusPill status={l.status} />
+                  {l.next ? <span className="text-[11px] text-muted lg:hidden">Next: <b className="font-semibold text-ink">{letterOf(l.next).short}</b></span> : null}
+                </span>
+                <span className="hidden text-[13px] lg:block">{l.next ? letterOf(l.next).short : <span className="text-muted">—</span>}{l.letterDue ? <span className="ml-1.5 rounded bg-[#FFF1D6] px-1.5 py-px text-[10px] font-bold text-[#7A4300]">DUE</span> : null}</span>
+                <span className={`hidden text-[13px] lg:block ${l.nextFollowUp && l.nextFollowUp <= today ? "font-semibold text-[#A3340F]" : "text-soft"}`}>{l.nextFollowUp ? niceDate(l.nextFollowUp) : <span className="text-muted">—</span>}</span>
               </>
             );
-            const cls = `flex w-full items-center gap-3 border-b border-line px-5 py-3 text-left ${on ? "bg-brand-wash" : "bg-white"}`;
+            const cls = `flex w-full items-center gap-3 border-b border-line px-5 py-3 text-left lg:grid ${selecting ? COLS_SEL : COLS} lg:gap-4 lg:py-2.5 ${on ? "bg-brand-wash" : "bg-white hover:bg-[#FAFBF9]"}`;
             return selecting
               ? <button key={l.id} className={cls} onClick={() => toggle(l.id)}>{inner}</button>
               : <Link key={l.id} href={`/leads/${l.id}`} className={cls}>{inner}</Link>;
           })}
         </section>
       ))}
+      </div>
       {shown.length > limit ? <div className="p-4 text-center"><button className="btn btn-ghost" onClick={() => setLimit(limit + 250)}>Show more ({shown.length - limit})</button></div> : null}
       {shown.length === 0 ? <p className="p-8 text-center text-[14px] text-muted">No businesses match.</p> : null}
 
       {selecting && sel.size > 0 ? (
-        <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white px-4 pt-3">
-          <div className="mx-auto flex max-w-xl flex-col gap-2">
-            <span className="text-[12px] text-muted">{Object.entries(tally).map(([k, v]) => `${v} × ${k}`).join("  ·  ")}</span>
+        <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white px-4 pt-3 lg:left-60 lg:pb-3">
+          <div className="mx-auto flex max-w-xl flex-col gap-2 lg:max-w-6xl lg:flex-row lg:items-center lg:gap-4 lg:px-6">
+            <span className="text-[12px] text-muted lg:flex-1 lg:text-[13px]"><b className="text-ink">{sel.size} selected</b> · {Object.entries(tally).map(([k, v]) => `${v} × ${k}`).join("  ·  ")}</span>
             <div className="flex gap-2">
               <button className="btn btn-ghost" onClick={() => setSel(new Set())}>Clear</button>
               <Link href={`/notices/new?ids=${[...sel].join(",")}`} className="btn btn-primary flex-1"><Icon name="doc" />Generate {picked.filter((p) => p.next).length} notices</Link>

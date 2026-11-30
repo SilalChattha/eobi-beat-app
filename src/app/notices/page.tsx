@@ -2,7 +2,7 @@ import Link from "next/link";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMe } from "@/lib/session";
-import { Shell } from "@/components/BottomNav";
+import { Shell } from "@/components/AppShell";
 import { PageHeader, Empty } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { dmy } from "@/lib/dates";
@@ -20,10 +20,10 @@ export default async function Notices() {
   }).from(schema.noticeBatches).innerJoin(schema.users, eq(schema.users.id, schema.noticeBatches.createdBy))
     .where(inArray(schema.noticeBatches.beatId, me.beatIds)).orderBy(desc(schema.noticeBatches.createdAt)).limit(50) : [];
   return (
-    <Shell>
+    <Shell width="narrow">
       <PageHeader title="Notices" sub="Batches you and your team generated" right={<Link href="/leads?filter=due" className="btn btn-primary h-10 px-3.5 text-[13px]">New batch</Link>} />
       {batches.length === 0 ? <Empty title="No batches yet" body="Go to Leads → Letter due, select businesses and tap Generate." /> : null}
-      <div className="flex flex-col gap-2.5 px-4">
+      <div className="flex flex-col gap-2.5 px-4 lg:px-0">
         {batches.map(({ b, by, n, first, last }) => (
           <div key={b.id} className={`card p-3.5 ${b.voidedAt ? "opacity-60" : ""}`}>
             <div className="flex items-baseline justify-between">

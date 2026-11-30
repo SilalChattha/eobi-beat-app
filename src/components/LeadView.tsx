@@ -109,20 +109,31 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
     ...fieldDefs.map((f) => ({ key: `extra.${f.key}`, label: f.label, value: lead.extra[f.key] ?? "", type: f.type })),
   ];
 
+  const composer = (mode: "fixed" | "inline") => (
+    <div className="flex items-center gap-2">
+      <label className={`flex h-[46px] flex-1 items-center rounded-[14px] border border-edge px-3.5 ${mode === "inline" ? "bg-white" : ""}`}>
+        <span className="sr-only">Add a note</span>
+        <input value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendNote()} placeholder={`Add a note or @mention ${members.find((m) => m.id !== me.id)?.name.split(" ")[0] ?? "a colleague"}…`} className="flex-1 bg-transparent text-[14px] outline-none" />
+      </label>
+      <button onClick={sendNote} aria-label="Send note" className="flex h-[46px] w-[46px] items-center justify-center rounded-[14px] bg-brand text-white"><Icon name="send" size={18} /></button>
+    </div>
+  );
+
   return (
-    <div className="mx-auto min-h-dvh max-w-xl pb-28">
-      <div className="flex flex-col gap-3 px-5 pt-4">
+    <div className="pb-28 lg:pb-6">
+      <div className="flex flex-col gap-3 px-5 pt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-6 lg:px-0 xl:grid-cols-[minmax(0,1fr)_460px]">
+      <div className="flex min-w-0 flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <BackButton href="/leads" />
           <PresenceSlot leadId={lead.id} />
           <StatusPill status={lead.status} />
         </div>
         <div>
-          <h1 className="font-display text-[26px] font-semibold leading-tight">{lead.name}</h1>
+          <h1 className="font-display text-[26px] font-semibold leading-tight lg:text-[30px]">{lead.name}</h1>
           <p className="text-[13px] leading-snug text-muted">{lead.address || [lead.location, lead.area].filter(Boolean).join(", ")}</p>
           {campaignName ? <p className="mt-0.5 text-[12px] text-muted">{campaignName}</p> : null}
         </div>
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-4 gap-2 lg:max-w-lg">
           {lead.phones ? (
             <a href={`tel:${firstPhone(lead.phones)}`} onClick={call} className="flex h-14 flex-col items-center justify-center gap-0.5 rounded-[14px] bg-brand text-[11px] font-semibold text-white"><Icon name="phone" size={18} />Call</a>
           ) : (
@@ -172,7 +183,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
         {editing ? (
           <EditForm fields={fields} onDone={() => { setEditing(false); router.refresh(); }} leadId={lead.id} />
         ) : (
-          <div className="card overflow-hidden">
+          <div className="card overflow-hidden lg:grid lg:grid-cols-2">
             {fields.filter((f) => f.value || latestUnseen.has(f.key) || ["status", "contactPerson", "phones"].includes(f.key)).map((f) => {
               const u = latestUnseen.get(f.key);
               return (
@@ -192,8 +203,12 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           </div>
         )}
 
-        {/* history */}
-        <div className="flex items-center justify-between pt-2">
+      </div>
+
+      {/* history */}
+      <div className="flex flex-col gap-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:pr-1">
+        <div className="hidden lg:block">{composer("inline")}</div>
+        <div className="flex items-center justify-between pt-2 lg:pt-0">
           <h2 className="font-display text-[16px] font-semibold">History</h2>
           <div className="flex gap-1.5">
             <button onClick={() => setHistoryBy("all")} className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${historyBy === "all" ? "bg-ink text-white" : "bg-white text-soft"}`}>All</button>
@@ -226,16 +241,11 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           {history.length === 0 ? <li className="text-[13px] text-muted">Nothing yet.</li> : null}
         </ol>
       </div>
+      </div>
 
-      {/* note composer */}
-      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white px-4 pt-2.5">
-        <div className="mx-auto flex max-w-xl items-center gap-2">
-          <label className="flex h-[46px] flex-1 items-center rounded-[14px] border border-edge px-3.5">
-            <span className="sr-only">Add a note</span>
-            <input value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendNote()} placeholder={`Add a note or @mention ${members.find((m) => m.id !== me.id)?.name.split(" ")[0] ?? "a colleague"}…`} className="flex-1 bg-transparent text-[14px] outline-none" />
-          </label>
-          <button onClick={sendNote} aria-label="Send note" className="flex h-[46px] w-[46px] items-center justify-center rounded-[14px] bg-brand text-white"><Icon name="send" size={18} /></button>
-        </div>
+      {/* note composer: fixed at the bottom on phones, inline above history on desktop */}
+      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white px-4 pt-2.5 lg:hidden">
+        <div className="mx-auto max-w-xl">{composer("fixed")}</div>
       </div>
 
       {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status }} today={today} initialKind={logOpen.kind} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}

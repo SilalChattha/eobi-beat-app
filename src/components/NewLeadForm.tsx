@@ -7,7 +7,7 @@ export function NewLeadForm({ campaigns }: { campaigns: { id: number; name: stri
   const dupe = state?.error?.startsWith("Possible duplicate");
   const [force] = useState("1");
   return (
-    <form action={action} className="mx-5 flex flex-col gap-3.5">
+    <form action={action} className="mx-5 flex flex-col gap-3.5 lg:card lg:mx-0 lg:p-6">
       <label className="flex flex-col gap-1.5"><span className="label">List</span>
         <select name="campaignId" className="input">{campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
       </label>

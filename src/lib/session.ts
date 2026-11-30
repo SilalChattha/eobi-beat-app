@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -36,7 +37,7 @@ export async function sessionUserId(): Promise<number | null> {
 
 export type Me = typeof schema.users.$inferSelect & { beatIds: number[] };
 
-export async function getMe(): Promise<Me | null> {
+export const getMe = cache(async function getMe(): Promise<Me | null> {
   const uid = await sessionUserId();
   if (!uid) return null;
   const [u] = await db.select().from(schema.users).where(eq(schema.users.id, uid));
@@ -48,7 +49,7 @@ export async function getMe(): Promise<Me | null> {
     beatIds = (await db.select({ id: schema.beatMembers.beatId }).from(schema.beatMembers).where(eq(schema.beatMembers.userId, u.id))).map((b) => b.id);
   }
   return { ...u, beatIds };
-}
+});
 
 export async function requireMe(): Promise<Me> {
   const me = await getMe();

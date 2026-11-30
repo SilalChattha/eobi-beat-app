@@ -52,7 +52,7 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
 
   if (result) {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-4 px-5 py-8">
+      <main className="mx-auto flex max-w-xl flex-col gap-4 px-5 py-8 lg:py-12">
         <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white"><Icon name="check" size={28} strokeWidth={3} /></span>
         <h1 className="font-display text-2xl font-semibold">{result.count} notices recorded</h1>
         <p className="text-[14px] text-muted">Ref. {result.first}{result.count > 1 ? ` → ${result.last}` : ""}. Each business&apos;s file now shows its letter, and a follow-up is set for the reply deadline.</p>
@@ -64,15 +64,16 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
   }
 
   return (
-    <main className="mx-auto min-h-dvh max-w-xl pb-40">
-      <div className="flex items-center gap-3 px-5 pb-3 pt-4">
+    <main className="pb-40 lg:pb-8">
+      <div className="flex items-center gap-3 px-5 pb-3 pt-4 lg:px-0">
         <BackButton href="/leads" />
         <div>
           <h1 className="font-display text-[22px] font-semibold">Generate notices</h1>
           <p className="text-[12px] text-muted">{due.length} businesses · {new Set(due.map((d) => d.type)).size} letter types{skipped.length ? ` · ${skipped.length} skipped` : ""}</p>
         </div>
       </div>
-      <div className="flex flex-col gap-2.5 px-4">
+      <div className="flex flex-col gap-2.5 px-4 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-6 lg:px-0">
+        <div className="flex flex-col gap-2.5 lg:sticky lg:top-4 lg:order-2">
         <div className="card grid grid-cols-2 overflow-hidden">
           <label className="flex flex-col gap-0.5 border-b border-r border-[#EEF1ED] px-3.5 py-2.5"><span className="label">Issue date</span><input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="bg-transparent text-[14px] font-semibold outline-none" /></label>
           <label className="flex flex-col gap-0.5 border-b border-[#EEF1ED] px-3.5 py-2.5"><span className="label">First ref. no.</span><input inputMode="numeric" value={firstRef} onChange={(e) => setFirstRef(e.target.value.replace(/\D/g, ""))} className="bg-transparent text-[14px] font-semibold outline-none" /><span className="text-[10px] text-muted">{refPrefix}{firstRef}{due.length > 1 ? ` → ${Number(firstRef) + due.length - 1}` : ""}</span></label>
@@ -81,6 +82,19 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
         </div>
         <p className="px-1 text-[11px] text-muted">Letterhead: {officeName}. Ref. numbers come from the shared office serial, so they never clash with a colleague&apos;s batch.</p>
 
+        <div className="card flex flex-col gap-2 p-3.5">
+          <button onClick={() => me.hasSignature && setSign(!sign)} className="flex items-center gap-3 text-left" disabled={!me.hasSignature}>
+            <span className="flex-1"><span className="block text-[14px] font-semibold">Sign with my signature</span><span className="block text-[12px] text-muted">{me.hasSignature ? "Your saved signature is printed above the signatory line" : <>No signature yet. <Link href="/settings" className="text-brand">Set it up</Link> or print unsigned for hand signing.</>}</span></span>
+            <span className={`flex h-6 w-10 rounded-full p-0.5 ${sign ? "justify-end bg-brand" : "justify-start bg-[#C9CFC8]"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
+          </button>
+          {sign && me.hasPin ? <input className="input" inputMode="numeric" type="password" placeholder="Your PIN" value={pin} onChange={(e) => setPin(e.target.value)} /> : null}
+        </div>
+          <div className="hidden flex-col gap-2 lg:flex">
+            {err ? <p className="text-[13px] font-medium text-red-700">{err}</p> : <p className="text-[12px] text-muted">One combined PDF ({due.length} pages) + dispatch register</p>}
+            <button className="btn btn-primary" disabled={pending || !due.length || !firstRef} onClick={generate}>{pending ? "Working…" : `Generate & record ${due.length} notices`}</button>
+          </div>
+        </div>
+        <div className="flex flex-col gap-2.5 lg:order-1">
         {LETTER_ORDER.map((t) => {
           const rows = due.filter((d) => d.type === t);
           if (!rows.length) return null;
@@ -117,16 +131,10 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
           </section>
         ) : null}
 
-        <div className="card flex flex-col gap-2 p-3.5">
-          <button onClick={() => me.hasSignature && setSign(!sign)} className="flex items-center gap-3 text-left" disabled={!me.hasSignature}>
-            <span className="flex-1"><span className="block text-[14px] font-semibold">Sign with my signature</span><span className="block text-[12px] text-muted">{me.hasSignature ? "Your saved signature is printed above the signatory line" : <>No signature yet. <Link href="/settings" className="text-brand">Set it up</Link> or print unsigned for hand signing.</>}</span></span>
-            <span className={`flex h-6 w-10 rounded-full p-0.5 ${sign ? "justify-end bg-brand" : "justify-start bg-[#C9CFC8]"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
-          </button>
-          {sign && me.hasPin ? <input className="input" inputMode="numeric" type="password" placeholder="Your PIN" value={pin} onChange={(e) => setPin(e.target.value)} /> : null}
         </div>
       </div>
 
-      <div className="safe-bottom fixed inset-x-0 bottom-0 border-t border-line bg-white px-4 pt-3">
+      <div className="safe-bottom fixed inset-x-0 bottom-0 border-t border-line bg-white px-4 pt-3 lg:hidden">
         <div className="mx-auto flex max-w-xl flex-col gap-2">
           {err ? <p className="text-center text-[13px] font-medium text-red-700">{err}</p> : <p className="text-center text-[12px] text-muted">One combined PDF ({due.length} pages) + dispatch register</p>}
           <button className="btn btn-primary" disabled={pending || !due.length || !firstRef} onClick={generate}>{pending ? "Working…" : `Generate & record ${due.length} notices`}</button>

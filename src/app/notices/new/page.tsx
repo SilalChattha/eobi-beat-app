@@ -4,6 +4,7 @@ import { requireMe } from "@/lib/session";
 import { planBatch } from "@/lib/notices";
 import { BulkReview } from "@/components/BulkReview";
 import { todayPK } from "@/lib/dates";
+import { Shell } from "@/components/AppShell";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default async function NewBatch({ searchParams }: { searchParams: Promise
   const plan = await planBatch(me, ids);
   const [office] = me.officeId ? await db.select().from(schema.offices).where(eq(schema.offices.id, me.officeId)) : [];
   return (
+    <Shell bottomNav={false}>
     <BulkReview
       leadIds={ids}
       initialPlan={plan}
@@ -22,5 +24,6 @@ export default async function NewBatch({ searchParams }: { searchParams: Promise
       officeName={office?.name ?? "No office set"}
       me={{ name: me.name, phone: me.phone ?? "", hasSignature: !!me.signatureDataUrl, hasPin: !!me.pinHash }}
     />
+    </Shell>
   );
 }

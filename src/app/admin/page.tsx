@@ -1,7 +1,7 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/session";
-import { Shell } from "@/components/BottomNav";
+import { Shell } from "@/components/AppShell";
 import { PageHeader, Avatar } from "@/components/ui";
 import { OfficeForm, BeatForm, InviteForm, MemberToggle } from "@/components/AdminForms";
 
@@ -17,7 +17,7 @@ export default async function Admin() {
   return (
     <Shell>
       <PageHeader title="Admin" sub="Office, beats and team" back="/more" />
-      <div className="flex flex-col gap-4 px-4">
+      <div className="flex flex-col gap-4 px-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:px-0">
         <section className="flex flex-col gap-2">
           <h2 className="font-display px-1 text-[16px] font-semibold">Invite an officer</h2>
           <InviteForm beats={beats.map((b) => ({ id: b.id, name: b.name }))} />
@@ -45,7 +45,7 @@ export default async function Admin() {
           <BeatForm />
         </section>
 
-        <section className="flex flex-col gap-2">
+        <section className="flex flex-col gap-2 lg:col-start-2 lg:row-start-1 lg:row-span-2">
           <h2 className="font-display px-1 text-[16px] font-semibold">Office letterhead</h2>
           {office ? <OfficeForm office={office} /> : null}
         </section>

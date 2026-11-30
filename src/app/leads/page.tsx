@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMe } from "@/lib/session";
 import { campaignsFor, unseenLeadIds } from "@/lib/server";
-import { Shell } from "@/components/BottomNav";
+import { Shell } from "@/components/AppShell";
 import { LeadsList } from "@/components/LeadsList";
 import { Live } from "@/components/Live";
 import { todayPK } from "@/lib/dates";

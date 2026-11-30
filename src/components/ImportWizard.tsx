@@ -157,7 +157,6 @@ export function ImportWizard({ beats }: { beats: { id: number; name: string }[] 
       fieldDefs.push({ key, label: header, type });
       return `extra.${key}`;
     });
-    const hasArea = colTarget.includes("area");
     const rows: ImportRow[] = g.rows.map((r, idx) => {
       const o: ImportRow = { name: "", address: "", location: g.sections[idx] ?? "", area: "", category: "", contactPerson: "", phones: "", insuredPersons: null, eobiNo: "", status: "not_visited", note: "", rowIndex: idx + 1, extra: {} };
       colTarget.forEach((t, i) => {
@@ -172,7 +171,7 @@ export function ImportWizard({ beats }: { beats: { id: number; name: string }[] 
         else (o as unknown as Record<string, string>)[t] = v;
       });
       if (statusCol >= 0 && !(r[statusCol] ?? "").trim()) o.status = effectiveStatus("");
-      if (!hasArea && o.address) o.area = areaFromAddress(o.address);
+      if (!o.area && o.address) o.area = areaFromAddress(o.address);
       return o;
     });
     return { rows, fieldDefs, columns: g.headers.map((h, i) => ({ header: h || `Column ${i + 1}`, target: colTarget[i] })) };
@@ -196,7 +195,7 @@ export function ImportWizard({ beats }: { beats: { id: number; name: string }[] 
   const stepLabel = ["Upload", "Match columns", "Review"];
 
   return (
-    <div className="flex flex-col gap-3 px-4">
+    <div className="flex flex-col gap-3 px-4 lg:px-0">
       <div className="grid grid-cols-3 gap-1.5 px-1">
         {stepLabel.map((s, i) => (
           <span key={s} className="flex flex-col gap-1.5">
@@ -272,7 +271,7 @@ export function ImportWizard({ beats }: { beats: { id: number; name: string }[] 
               ))}
             </div>
           ) : null}
-          {!targets.includes("area") ? <p className="px-1 text-[12px] text-muted">No area column: the area will be read from each address (e.g. “Faisal Town”).</p> : null}
+          <p className="px-1 text-[12px] text-muted">Where a row has no area, it is read from the address (e.g. “Faisal Town”).</p>
           {err ? <p className="text-[13px] font-medium text-red-700">{err}</p> : null}
           <div className="flex gap-2"><button className="btn btn-ghost" onClick={() => setStep(1)}>Back</button><button className="btn btn-primary flex-1" disabled={pending} onClick={toReview}>{pending ? "Checking…" : "Continue to review"}</button></div>
         </>

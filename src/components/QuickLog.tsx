@@ -50,10 +50,10 @@ export function QuickLog({ lead, today, initialKind, onClose }: { lead: { id: nu
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center lg:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <button className="absolute inset-0 bg-[rgba(15,26,20,0.38)]" aria-label="Close" onClick={onClose} />
-      <div className="sheet-enter safe-bottom relative flex max-h-[92dvh] w-full max-w-xl flex-col gap-3.5 overflow-y-auto rounded-t-3xl bg-white px-5 pt-2 shadow-[0_-8px_30px_rgba(0,0,0,0.12)]">
-        <span className="mx-auto h-[5px] w-10 rounded bg-[#D3D8D2]" />
+      <div className="sheet-enter safe-bottom relative flex max-h-[92dvh] w-full max-w-xl flex-col gap-3.5 overflow-y-auto rounded-t-3xl bg-white px-5 pt-2 shadow-[0_-8px_30px_rgba(0,0,0,0.12)] lg:max-w-lg lg:rounded-3xl lg:px-6 lg:pb-4 lg:pt-5">
+        <span className="mx-auto h-[5px] w-10 rounded bg-[#D3D8D2] lg:hidden" />
         <div>
           <div className="font-display text-xl font-semibold">{title}</div>
           <div className="text-[13px] text-muted">{lead.name}</div>
