@@ -8,7 +8,7 @@ import { BulkFlags } from "./BulkFlags";
 import { nextLetter, type NoticeLite } from "@/lib/letters";
 import { letterOf } from "@/lib/constants";
 import { daysBetween, niceDate } from "@/lib/dates";
-import { buildingNamer, buildingOf, floorLabel, parseUnit, vicinityOf } from "@/lib/places";
+import { floorLabel, NO_AREA, placeList } from "@/lib/places";
 
 const TITLES: Record<string, string> = { due: "Letters due", unseen: "New from team", followup: "Follow-ups due" };
 const COLS = "lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_150px_120px_90px]";
@@ -56,17 +56,12 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
   const unseenSet = useMemo(() => new Set(unseen), [unseen]);
 
   // where each business is: building (spellings merged), floor/suite, vicinity
-  const places = useMemo(() => {
-    const raw = leads.map((l) => buildingOf(l.location, l.address));
-    const name = buildingNamer(raw);
-    const m = new Map<number, { building: string; floor: number | null; suite: string | null; sort: number; vicinity: string }>();
-    leads.forEach((l, i) => {
-      const building = name(raw[i]);
-      const u = parseUnit(l.address, !!building);
-      m.set(l.id, { building, floor: u.floor, suite: u.suite, sort: u.sort, vicinity: vicinityOf(l.area, l.address) });
-    });
-    return m;
-  }, [leads]);
+  const places = useMemo(() => placeList(leads), [leads]);
+  const counts = useMemo(() => {
+    const b = new Map<string, number>(), v = new Map<string, number>(), a = new Map<string, number>();
+    for (const p of places.values()) { a.set(p.vicinity, (a.get(p.vicinity) ?? 0) + 1); if (p.building) b.set(p.building, (b.get(p.building) ?? 0) + 1); else v.set(p.vicinity, (v.get(p.vicinity) ?? 0) + 1); }
+    return { b, v, a };
+  }, [places]);
   const [groupBy, setGroupByState] = useState<GroupBy>("building");
   useEffect(() => { try { const g = localStorage.getItem("beat-groupby") as GroupBy | null; if (g) setGroupByState(g); } catch {} }, []);
   const setGroupBy = (g: GroupBy) => { setGroupByState(g); try { localStorage.setItem("beat-groupby", g); } catch {} };
@@ -106,9 +101,18 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
     }).sort((a, b) => {
       const pa = places.get(a.id)!, pb = places.get(b.id)!;
       if (groupBy === "none") return a.name.localeCompare(b.name);
-      return pa.vicinity.localeCompare(pb.vicinity) || Number(!pa.building) - Number(!pb.building) || pa.building.localeCompare(pb.building) || pa.sort - pb.sort || a.name.localeCompare(b.name);
+      const unk = (p: typeof pa) => Number(p.vicinity === NO_AREA);
+      if (groupBy === "building") // biggest buildings first, then businesses not in a building by area, "Area not known" last
+        return Number(!pa.building) - Number(!pb.building)
+          || (pa.building ? (counts.b.get(pb.building) ?? 0) - (counts.b.get(pa.building) ?? 0) || pa.building.localeCompare(pb.building)
+            : unk(pa) - unk(pb) || (counts.v.get(pb.vicinity) ?? 0) - (counts.v.get(pa.vicinity) ?? 0) || pa.vicinity.localeCompare(pb.vicinity))
+          || pa.sort - pb.sort || a.name.localeCompare(b.name);
+      // by area: biggest areas first; inside, biggest buildings first, then those not in a building
+      return unk(pa) - unk(pb) || (counts.a.get(pb.vicinity) ?? 0) - (counts.a.get(pa.vicinity) ?? 0) || pa.vicinity.localeCompare(pb.vicinity)
+        || Number(!pa.building) - Number(!pb.building) || (counts.b.get(pb.building) ?? 0) - (counts.b.get(pa.building) ?? 0) || pa.building.localeCompare(pb.building)
+        || pa.sort - pb.sort || a.name.localeCompare(b.name);
     });
-  }, [enriched, q, filter, today, places, groupBy]);
+  }, [enriched, q, filter, today, places, groupBy, counts]);
 
   /** Building mode: building → floors. Area mode: vicinity → buildings. Businesses outside a building group by vicinity. */
   const groupList = useMemo<Group[]>(() => {
