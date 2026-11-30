@@ -12,16 +12,18 @@ const NOTE: Record<string, string> = {
   letter1: "", reminder1: "Cites the 1st letter no. & date", final: "Cites earlier letters · 14-day deadline", showcause: "Cites all earlier letters · 1-week reply",
 };
 
-export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, officeName, me }: {
+export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, officeName, me, team }: {
   leadIds: number[]; initialPlan: PlanItem[]; today: string; nextRef: number; refPrefix: string; officeName: string;
-  me: { name: string; phone: string; hasSignature: boolean; hasPin: boolean };
+  me: { hasSignature: boolean; hasPin: boolean; footerName: string; footerCell: string; showFooter: boolean };
+  team: { id: number; name: string; phone: string }[];
 }) {
   const [plan, setPlan] = useState(initialPlan);
   const [overrides, setOverrides] = useState<Record<number, LetterKey | "skip">>({});
   const [issueDate, setIssueDate] = useState(today);
   const [firstRef, setFirstRef] = useState(String(nextRef));
-  const [officerName, setOfficerName] = useState(me.name);
-  const [officerCell, setOfficerCell] = useState(me.phone);
+  const [officerName, setOfficerName] = useState(me.footerName);
+  const [officerCell, setOfficerCell] = useState(me.footerCell);
+  const [printFooter, setPrintFooter] = useState(me.showFooter);
   const [sign, setSign] = useState(me.hasSignature);
   const [pin, setPin] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
@@ -44,7 +46,7 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
   const generate = () => start(async () => {
     setErr("");
     const r = await createBatchAction({
-      leadIds, overrides, issueDate, officerName, officerCell, sign, pin: pin || undefined,
+      leadIds, overrides, issueDate, officerName: printFooter ? officerName.trim() : "", officerCell: printFooter ? officerCell.trim() : "", sign, pin: pin || undefined,
       firstRef: Number(firstRef) !== nextRef ? Number(firstRef) : null,
     });
     if (r.error) setErr(r.error); else setResult(r as { batchId: number; count: number; first: number; last: number });
@@ -75,10 +77,27 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
       <div className="flex flex-col gap-2.5 px-4 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-6 lg:px-0">
         <div className="flex flex-col gap-2.5 lg:sticky lg:top-4 lg:order-2">
         <div className="card grid grid-cols-2 overflow-hidden">
-          <label className="flex flex-col gap-0.5 border-b border-r border-[#EEF1ED] px-3.5 py-2.5"><span className="label">Issue date</span><input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="bg-transparent text-[14px] font-semibold outline-none" /></label>
-          <label className="flex flex-col gap-0.5 border-b border-[#EEF1ED] px-3.5 py-2.5"><span className="label">First ref. no.</span><input inputMode="numeric" value={firstRef} onChange={(e) => setFirstRef(e.target.value.replace(/\D/g, ""))} className="bg-transparent text-[14px] font-semibold outline-none" /><span className="text-[10px] text-muted">{refPrefix}{firstRef}{due.length > 1 ? ` → ${Number(firstRef) + due.length - 1}` : ""}</span></label>
-          <label className="flex flex-col gap-0.5 border-r border-[#EEF1ED] px-3.5 py-2.5"><span className="label">Area officer</span><input value={officerName} onChange={(e) => setOfficerName(e.target.value)} className="bg-transparent text-[14px] font-semibold outline-none" /></label>
-          <label className="flex flex-col gap-0.5 px-3.5 py-2.5"><span className="label">Officer cell</span><input value={officerCell} onChange={(e) => setOfficerCell(e.target.value)} className="bg-transparent text-[14px] font-semibold outline-none" /></label>
+          <label className="flex flex-col gap-0.5 border-r border-[#EEF1ED] px-3.5 py-2.5"><span className="label">Issue date</span><input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="bg-transparent text-[14px] font-semibold outline-none" /></label>
+          <label className="flex flex-col gap-0.5 px-3.5 py-2.5"><span className="label">First ref. no.</span><input inputMode="numeric" value={firstRef} onChange={(e) => setFirstRef(e.target.value.replace(/\D/g, ""))} className="bg-transparent text-[14px] font-semibold outline-none" /><span className="text-[10px] text-muted">{refPrefix}{firstRef}{due.length > 1 ? ` → ${Number(firstRef) + due.length - 1}` : ""}</span></label>
+        </div>
+        <div className="card flex flex-col gap-2.5 p-3.5">
+          <button onClick={() => setPrintFooter(!printFooter)} className="flex items-center gap-3 text-left">
+            <span className="flex-1"><span className="block text-[14px] font-semibold">Area officer at the foot</span><span className="block text-[12px] text-muted">Printed as AREA OFFICER / CELL NUMBER</span></span>
+            <span className={`flex h-6 w-10 shrink-0 rounded-full p-0.5 ${printFooter ? "justify-end bg-brand" : "justify-start bg-[#C9CFC8]"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
+          </button>
+          {printFooter ? (
+            <>
+              {team.length > 1 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {team.map((m) => <button key={m.id} onClick={() => { setOfficerName(m.name); setOfficerCell(m.phone); }} className={`chip h-8 text-[12px] ${officerName === m.name ? "chip-on" : ""}`}>{m.name}</button>)}
+                </div>
+              ) : null}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-0.5"><span className="label">Area officer</span><input className="input h-10" value={officerName} onChange={(e) => setOfficerName(e.target.value)} placeholder="Name" /></label>
+                <label className="flex flex-col gap-0.5"><span className="label">Cell number</span><input className="input h-10" value={officerCell} onChange={(e) => setOfficerCell(e.target.value)} placeholder="03xx-xxxxxxx" /></label>
+              </div>
+            </>
+          ) : null}
         </div>
         <p className="px-1 text-[11px] text-muted">Letterhead: {officeName}. Ref. numbers come from the shared office serial, so they never clash with a colleague&apos;s batch.</p>
 

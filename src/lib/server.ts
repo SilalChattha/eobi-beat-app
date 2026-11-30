@@ -165,3 +165,18 @@ export async function leadFile(me: Me, leadId: number) {
   const unseenActs = acts.filter((x) => x.a.userId !== me.id && x.a.createdAt > seenAt);
   return { lead, seenAt: seenAt.toISOString(), activities: acts, changes: chs, unseenChanges, unseenActs, notices: ns, members, others, campaign: camp[0] ?? null };
 }
+
+/** Everyone who shares a beat with me (including me): used to pick the area officer printed on notices. */
+export async function teamFor(me: Me) {
+  if (!me.beatIds.length) return [{ id: me.id, name: me.name, phone: me.phone ?? "" }];
+  const rows = await db.selectDistinct({ id: users.id, name: users.name, phone: users.phone }).from(users)
+    .innerJoin(beatMembers, eq(beatMembers.userId, users.id)).where(inArray(beatMembers.beatId, me.beatIds));
+  const list = rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone ?? "" }));
+  if (!list.some((r) => r.id === me.id)) list.unshift({ id: me.id, name: me.name, phone: me.phone ?? "" });
+  return list.sort((a, b) => (a.id === me.id ? -1 : b.id === me.id ? 1 : a.name.localeCompare(b.name)));
+}
+
+/** Default area officer for my notices: what I set in Settings, else myself. */
+export function defaultFooter(me: Me) {
+  return { name: me.footerName || me.name, cell: me.footerCell ?? me.phone ?? "" };
+}

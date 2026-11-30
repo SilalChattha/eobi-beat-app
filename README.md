@@ -55,7 +55,7 @@ A mobile-first PWA for EOBI Beat Officers. It tracks unregistered employers, log
 | Bulk notices: next letter worked out per business, per-business change, shared serial ref nos. | `/notices/new` |
 | Print-ready PDF (one A4 page per letter) and dispatch register (.xlsx) | `/api/notices/[batch]/pdf`, `/register` |
 | Batches: reprint or cancel (cancelling puts each business back to its earlier status) | `/notices` |
-| Signature: photo → background removed, signatory line, footer, PIN | `/settings` |
+| Signature: photo → shadows and paper removed, signatory line, PIN; default area officer for the footer (any team member) | `/settings` |
 | Export a list back to Excel in its original columns, plus app columns | Leads → ⤓ |
 
 **Letter chain.** Each letter quotes the reference numbers and dates of the letters actually sent before it, worked out from the history. If a First Reminder was skipped, the Show Cause cites only the letter and the final reminder. The app doesn't enforce gaps between letters: anything with no new letter for 7 days appears under *Letter due*. The Final Reminder wording can be **Lahore** (default) or **Karimabad**. Change it in Admin → Office letterhead.
@@ -73,7 +73,11 @@ A mobile-first PWA for EOBI Beat Officers. It tracks unregistered employers, log
 
 **After a call.** If you tap *Call* in the app, the "How did the call go?" sheet opens as soon as you come back.
 
-## 5. Not built yet (next steps)
+## 5. Database updates
+
+When a new version needs extra columns, run `npm run db:migrate`. If you created the tables by pasting SQL into Neon instead, paste the new file from `drizzle/` instead (e.g. `drizzle/0001_area_officer_footer.sql`).
+
+## 6. Not built yet (next steps)
 
 - Survey report and Registration Certificate letters (steps 5–6 of the suo-moto file)
 - Phone push notifications for @mentions (they show on Today for now)

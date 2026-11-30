@@ -8,6 +8,13 @@
       "when": 1796031644638,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796041547756,
+      "tag": "0001_area_officer_footer",
+      "breakpoints": true
     }
   ]
 }

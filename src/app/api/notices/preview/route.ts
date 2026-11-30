@@ -7,6 +7,7 @@ import { LettersDoc } from "@/lib/pdf/letters";
 import { citations } from "@/lib/letters";
 import { LETTER_ORDER, type LetterKey } from "@/lib/constants";
 import { todayPK } from "@/lib/dates";
+import { defaultFooter } from "@/lib/server";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,7 @@ export async function GET(req: Request) {
       cites: citations(hist, type),
       office: { name: office.name, addressLines: office.addressLines, phone: office.phone, refPrefix: office.refPrefix, templateSet: office.templateSet },
       signature: { dataUrl: me.signatureDataUrl, width: me.signatureWidth, line: me.signatoryLine },
-      footer: me.showFooter ? { officerName: me.name, officerCell: me.phone ?? "" } : null,
+      footer: me.showFooter ? (({ name, cell }) => ({ officerName: name, officerCell: cell }))(defaultFooter(me)) : null,
     }],
   }) as never);
   return new Response(new Uint8Array(buf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="Draft_${type}_${lead.id}.pdf"` } });

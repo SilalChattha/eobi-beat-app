@@ -29,6 +29,9 @@ export const users = pgTable("users", {
   signatureWidth: integer("signature_width").notNull().default(150),
   signatoryLine: text("signatory_line").notNull().default("REGIONAL HEAD"),
   showFooter: boolean("show_footer").notNull().default(true),
+  /** Area officer printed at the foot of notices by default (may be a colleague). Empty = use own name/phone. */
+  footerName: text("footer_name"),
+  footerCell: text("footer_cell"),
   pinHash: text("pin_hash"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("users_email_idx").on(t.email)]);

@@ -122,18 +122,28 @@ export async function updateOffice(_: FormState, form: FormData): Promise<FormSt
 
 /* ---------------- profile & signature ---------------- */
 
-export async function saveSignature(input: { dataUrl: string | null; width: number; signatoryLine: string; showFooter: boolean; phone: string; pin?: string }) {
+export async function saveSignature(input: {
+  dataUrl: string | null; width: number; signatoryLine: string; showFooter: boolean; phone: string; pin?: string;
+  footerName: string; footerCell: string;
+}): Promise<{ ok?: true; error?: string }> {
   const me = await requireMe();
-  if (input.dataUrl && (!input.dataUrl.startsWith("data:image/png;base64,") || input.dataUrl.length > 600_000)) throw new Error("Signature image is invalid or too large.");
+  if (input.dataUrl && !input.dataUrl.startsWith("data:image/png;base64,")) return { error: "The signature image wasn't readable. Try another photo." };
+  if (input.dataUrl && input.dataUrl.length > 1_500_000) return { error: "The signature image is too large. Crop the photo closer to the signature and try again." };
   const set: Partial<typeof users.$inferInsert> = {
     signatureDataUrl: input.dataUrl, signatureWidth: Math.max(80, Math.min(240, Math.round(input.width))),
     signatoryLine: input.signatoryLine.trim() || "REGIONAL HEAD", showFooter: input.showFooter, phone: input.phone.trim() || null,
+    footerName: input.footerName.trim() || null, footerCell: input.footerCell.trim() || null,
   };
   if (input.pin) {
-    if (!/^\d{4,6}$/.test(input.pin)) throw new Error("PIN must be 4–6 digits.");
+    if (!/^\d{4,6}$/.test(input.pin)) return { error: "PIN must be 4–6 digits." };
     set.pinHash = await bcrypt.hash(input.pin, 10);
   }
-  await db.update(users).set(set).where(eq(users.id, me.id));
+  try {
+    await db.update(users).set(set).where(eq(users.id, me.id));
+  } catch (e) {
+    console.error("saveSignature failed", e);
+    return { error: "Couldn't save. If you just updated the app, run the latest database update (see README)." };
+  }
   revalidatePath("/settings");
   return { ok: true };
 }

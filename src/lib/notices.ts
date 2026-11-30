@@ -94,7 +94,6 @@ export async function batchLetters(me: Me, batchId: number): Promise<{ letters: 
     .where(eq(notices.batchId, batchId)).orderBy(asc(notices.id));
   const leadIds = ns.map((x) => x.l.id);
   const history = leadIds.length ? await db.select().from(notices).where(inArray(notices.leadId, leadIds)) : [];
-  const showFooter = (signer ?? creator)?.showFooter ?? true;
   const letters: LetterData[] = ns.map(({ n, l }) => ({
     type: n.type as LetterKey, refNo: n.refNo, issueDate: n.issueDate,
     firmName: l.name, firmAddress: l.address, eobiNo: l.eobiNo || undefined,
@@ -102,7 +101,8 @@ export async function batchLetters(me: Me, batchId: number): Promise<{ letters: 
     cites: citations(history.filter((h) => h.leadId === l.id && h.id !== n.id && h.issueDate <= n.issueDate && !h.voided), n.type as LetterKey),
     office: { name: office.name, addressLines: office.addressLines, phone: office.phone, refPrefix: office.refPrefix, templateSet: office.templateSet },
     signature: signer ? { dataUrl: signer.signatureDataUrl, width: signer.signatureWidth, line: signer.signatoryLine } : { dataUrl: null, width: 150, line: creator?.signatoryLine || office.signatoryDefault },
-    footer: showFooter && batch.officerName ? { officerName: batch.officerName, officerCell: batch.officerCell } : null,
+    // the area officer is chosen per batch; an empty name means "no footer"
+    footer: batch.officerName ? { officerName: batch.officerName, officerCell: batch.officerCell } : null,
   }));
   return { letters, batch, rows: ns.map(({ n, l }) => ({ refNo: n.refNo, type: n.type, name: l.name, address: l.address, issueDate: n.issueDate, location: l.location })) };
 }

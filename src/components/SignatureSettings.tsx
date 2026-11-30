@@ -2,93 +2,167 @@
 import { useRef, useState, useTransition } from "react";
 import { saveSignature } from "@/app/actions";
 
-/** Turn a photo of a signature on white paper into a transparent, tightly cropped PNG. */
-async function cleanSignature(file: File, threshold: number): Promise<string> {
+type Member = { id: number; name: string; phone: string };
+
+/**
+ * Turn a phone photo of a signature into a small, transparent, tightly cropped PNG.
+ * Lighting on paper is rarely even, so instead of one global cut-off we estimate the
+ * paper brightness in each 32×32 patch and keep only pixels clearly darker than it.
+ * `strength` (0–100) is how much darker than the paper a pixel must be to count as ink.
+ */
+async function cleanSignature(file: File, strength: number): Promise<string> {
   const img = await createImageBitmap(file);
-  const scale = Math.min(1, 1400 / img.width);
-  const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+  const scale = Math.min(1, 1200 / img.width, 1200 / img.height);
+  const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
-  const ctx = c.getContext("2d")!;
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0, w, h);
-  const d = ctx.getImageData(0, 0, w, h);
-  let minX = w, minY = h, maxX = 0, maxY = 0;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = (y * w + x) * 4;
-    const lum = 0.299 * d.data[i] + 0.587 * d.data[i + 1] + 0.114 * d.data[i + 2];
-    if (lum > threshold) { d.data[i + 3] = 0; continue; }
-    // darker = more opaque; nudge ink toward a deep blue-black
-    d.data[i + 3] = Math.min(255, Math.round((threshold - lum) * (255 / Math.max(1, threshold - 40))));
-    d.data[i] = Math.round(d.data[i] * 0.6); d.data[i + 1] = Math.round(d.data[i + 1] * 0.6); d.data[i + 2] = Math.round(d.data[i + 2] * 0.75);
-    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+  const src = ctx.getImageData(0, 0, w, h).data;
+
+  const lum = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) lum[i] = 0.299 * src[i * 4] + 0.587 * src[i * 4 + 1] + 0.114 * src[i * 4 + 2];
+
+  // paper brightness per block = 90th percentile of that block
+  const B = 32, bw = Math.ceil(w / B), bh = Math.ceil(h / B);
+  const bg = new Float32Array(bw * bh);
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+    const vals: number[] = [];
+    for (let y = by * B; y < Math.min(h, by * B + B); y++) for (let x = bx * B; x < Math.min(w, bx * B + B); x++) vals.push(lum[y * w + x]);
+    vals.sort((a, b) => a - b);
+    bg[by * bw + bx] = vals[Math.floor(vals.length * 0.9)] ?? 255;
   }
-  ctx.putImageData(d, 0, 0);
-  if (maxX <= minX || maxY <= minY) throw new Error("Couldn't find a signature in that photo. Try a darker pen and plain white paper.");
-  const pad = 8;
-  const cw = Math.min(w, maxX - minX + pad * 2), ch = Math.min(h, maxY - minY + pad * 2);
-  const out = document.createElement("canvas");
-  const outScale = Math.min(1, 600 / cw);
-  out.width = Math.round(cw * outScale); out.height = Math.round(ch * outScale);
-  out.getContext("2d")!.drawImage(c, Math.max(0, minX - pad), Math.max(0, minY - pad), cw, ch, 0, 0, out.width, out.height);
-  return out.toDataURL("image/png");
+
+  const delta = 15 + strength * 0.6; // 15–75 levels darker than paper
+  const alpha = new Uint8ClampedArray(w * h);
+  const rowInk = new Uint32Array(h), colInk = new Uint32Array(w);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    const a = Math.max(0, Math.min(1, (bg[Math.floor(y / B) * bw + Math.floor(x / B)] - lum[i] - delta) / 25));
+    alpha[i] = Math.round(a * 255);
+    if (a > 0.5) { rowInk[y]++; colInk[x]++; }
+  }
+  // crop to rows/columns with real ink (ignores lone specks)
+  let y0 = 0, y1 = h - 1, x0 = 0, x1 = w - 1;
+  while (y0 < h && rowInk[y0] < 3) y0++;
+  while (y1 > y0 && rowInk[y1] < 3) y1--;
+  while (x0 < w && colInk[x0] < 3) x0++;
+  while (x1 > x0 && colInk[x1] < 3) x1--;
+  if (y0 >= y1 || x0 >= x1) throw new Error("Couldn't find a signature in that photo. Use a dark pen on plain white paper, in good light.");
+  const pad = 6;
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+
+  const crop = document.createElement("canvas");
+  crop.width = cw; crop.height = ch;
+  const cctx = crop.getContext("2d")!;
+  const out = cctx.createImageData(cw, ch);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const o = (y * cw + x) * 4;
+    out.data[o] = 24; out.data[o + 1] = 30; out.data[o + 2] = 72; // deep blue-black ink
+    out.data[o + 3] = alpha[(y + y0) * w + (x + x0)];
+  }
+  cctx.putImageData(out, 0, 0);
+
+  // final size: at most 500×180 — plenty for print, small to store
+  const s = Math.min(1, 500 / cw, 180 / ch);
+  const fin = document.createElement("canvas");
+  fin.width = Math.max(1, Math.round(cw * s)); fin.height = Math.max(1, Math.round(ch * s));
+  fin.getContext("2d")!.drawImage(crop, 0, 0, fin.width, fin.height);
+  return fin.toDataURL("image/png");
 }
 
-export function SignatureSettings({ initial }: { initial: { dataUrl: string | null; width: number; signatoryLine: string; showFooter: boolean; phone: string; hasPin: boolean; name: string } }) {
+export function SignatureSettings({ initial, team }: {
+  initial: { dataUrl: string | null; width: number; signatoryLine: string; showFooter: boolean; phone: string; hasPin: boolean; footerName: string; footerCell: string };
+  team: Member[];
+}) {
   const [dataUrl, setDataUrl] = useState(initial.dataUrl);
   const [width, setWidth] = useState(initial.width);
   const [line, setLine] = useState(initial.signatoryLine);
   const [footer, setFooter] = useState(initial.showFooter);
   const [phone, setPhone] = useState(initial.phone);
+  const [footerName, setFooterName] = useState(initial.footerName);
+  const [footerCell, setFooterCell] = useState(initial.footerCell);
   const [pin, setPin] = useState("");
-  const [threshold, setThreshold] = useState(170);
+  const [strength, setStrength] = useState(40);
   const [file, setFile] = useState<File | null>(null);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
   const [pending, start] = useTransition();
   const camRef = useRef<HTMLInputElement>(null);
   const upRef = useRef<HTMLInputElement>(null);
 
-  const process = async (f: File, t = threshold) => {
-    setMsg("");
-    try { setDataUrl(await cleanSignature(f, t)); } catch (e) { setMsg((e as Error).message); }
+  const process = async (f: File, st = strength) => {
+    setMsg(null); setBusy(true);
+    try { setDataUrl(await cleanSignature(f, st)); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); }
   };
   const onFile = (f?: File) => { if (!f) return; setFile(f); process(f); };
 
   const save = () => start(async () => {
+    setMsg(null);
     try {
-      await saveSignature({ dataUrl, width, signatoryLine: line, showFooter: footer, phone, pin: pin || undefined });
-      setPin("");
-      setMsg("Saved.");
-    } catch (e) { setMsg((e as Error).message); }
+      const r = await saveSignature({ dataUrl, width, signatoryLine: line, showFooter: footer, phone, pin: pin || undefined, footerName, footerCell });
+      if (r.error) setMsg({ ok: false, text: r.error });
+      else { setPin(""); setMsg({ ok: true, text: "Saved." }); }
+    } catch {
+      setMsg({ ok: false, text: "Couldn't reach the server. Check your connection and try again." });
+    }
   });
 
+  const pick = (m: Member) => { setFooterName(m.name); setFooterCell(m.phone); setFooter(true); };
   const checker = { backgroundColor: "#FAFBF9", backgroundImage: "linear-gradient(45deg,#EEF1ED 25%,transparent 25%,transparent 75%,#EEF1ED 75%),linear-gradient(45deg,#EEF1ED 25%,transparent 25%,transparent 75%,#EEF1ED 75%)", backgroundSize: "16px 16px", backgroundPosition: "0 0,8px 8px" };
 
   return (
     <div className="flex flex-col gap-3 px-4 lg:px-0">
       <div className="card flex flex-col gap-3 p-3">
         <div className="flex h-28 items-center justify-center rounded-xl border border-dashed border-[#C9CFC8]" style={checker}>
-          {dataUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={dataUrl} alt="Your signature" style={{ width }} className="max-h-24 object-contain" /> : <span className="text-[13px] text-muted">No signature yet</span>}
+          {busy ? <span className="text-[13px] text-muted">Cleaning up the photo…</span>
+            : dataUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={dataUrl} alt="Your signature" style={{ width }} className="max-h-24 object-contain" />
+            : <span className="text-[13px] text-muted">No signature yet</span>}
         </div>
         <div className="grid grid-cols-2 gap-2">
           <button className="btn btn-ghost h-10 text-[13px]" onClick={() => camRef.current?.click()}>Take photo</button>
           <button className="btn btn-ghost h-10 text-[13px]" onClick={() => upRef.current?.click()}>Upload image</button>
-          <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => onFile(e.target.files?.[0])} />
-          <input ref={upRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+          <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
+          <input ref={upRef} type="file" accept="image/*" hidden onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
         </div>
-        <label className="flex items-center gap-3 text-[13px] text-soft"><span className="w-20">Size</span><input type="range" min={80} max={240} value={width} onChange={(e) => setWidth(Number(e.target.value))} className="flex-1 accent-[#0E5A3C]" /></label>
-        {file ? <label className="flex items-center gap-3 text-[13px] text-soft"><span className="w-20">Clean-up</span><input type="range" min={110} max={230} value={threshold} onChange={(e) => { const t = Number(e.target.value); setThreshold(t); process(file, t); }} className="flex-1 accent-[#0E5A3C]" /></label> : null}
-        <p className="text-[12px] text-muted">Sign on plain white paper with a dark pen and take the photo in good light. The paper is removed automatically.</p>
+        <label className="flex items-center gap-3 text-[13px] text-soft"><span className="w-24">Size</span><input type="range" min={80} max={240} value={width} onChange={(e) => setWidth(Number(e.target.value))} className="flex-1 accent-[#0E5A3C]" /></label>
+        {file ? (
+          <label className="flex items-center gap-3 text-[13px] text-soft">
+            <span className="w-24">Clean-up</span>
+            <input type="range" min={0} max={100} value={strength} onChange={(e) => setStrength(Number(e.target.value))} onPointerUp={() => process(file)} onKeyUp={() => process(file)} className="flex-1 accent-[#0E5A3C]" />
+          </label>
+        ) : null}
+        <p className="text-[12px] text-muted">Sign on plain white paper with a dark pen and photograph it close up. Shadows and the paper are removed automatically; if bits of shadow remain, move <b>Clean-up</b> to the right.</p>
         {dataUrl ? <button className="self-start text-[12px] font-semibold text-red-700" onClick={() => { setDataUrl(null); setFile(null); }}>Remove signature</button> : null}
       </div>
 
       <div className="card flex flex-col gap-3 p-3.5">
         <label className="flex flex-col gap-1"><span className="label">Signatory line</span><input className="input" value={line} onChange={(e) => setLine(e.target.value)} /></label>
-        <label className="flex flex-col gap-1"><span className="label">My mobile (printed at the foot)</span><input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="03xx-xxxxxxx" /></label>
-        <button onClick={() => setFooter(!footer)} className="flex items-center gap-3 text-left">
-          <span className="flex-1 text-[14px] font-medium">Print area officer name &amp; cell at the foot</span>
-          <span className={`flex h-6 w-10 rounded-full p-0.5 ${footer ? "justify-end bg-brand" : "justify-start bg-[#C9CFC8]"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
-        </button>
+        <label className="flex flex-col gap-1"><span className="label">My mobile</span><input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="03xx-xxxxxxx" /></label>
         <label className="flex flex-col gap-1"><span className="label">{initial.hasPin ? "Change signing PIN" : "Signing PIN (4–6 digits)"}</span><input className="input" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder={initial.hasPin ? "Leave blank to keep" : "Asked before a batch is signed"} /></label>
+      </div>
+
+      <div className="card flex flex-col gap-3 p-3.5">
+        <button onClick={() => setFooter(!footer)} className="flex items-center gap-3 text-left">
+          <span className="flex-1"><span className="block text-[14px] font-semibold">Area officer at the foot</span><span className="block text-[12px] text-muted">Default for your notices. You can still change it for each batch.</span></span>
+          <span className={`flex h-6 w-10 shrink-0 rounded-full p-0.5 ${footer ? "justify-end bg-brand" : "justify-start bg-[#C9CFC8]"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
+        </button>
+        {footer ? (
+          <>
+            {team.length > 1 ? (
+              <div className="flex flex-wrap gap-2">
+                {team.map((m) => (
+                  <button key={m.id} onClick={() => pick(m)} className={`chip h-8 text-[12px] ${footerName === m.name ? "chip-on" : ""}`}>{m.name}</button>
+                ))}
+              </div>
+            ) : null}
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1"><span className="label">Area officer</span><input className="input" value={footerName} onChange={(e) => setFooterName(e.target.value)} placeholder="Name" /></label>
+              <label className="flex flex-col gap-1"><span className="label">Cell number</span><input className="input" value={footerCell} onChange={(e) => setFooterCell(e.target.value)} placeholder="03xx-xxxxxxx" /></label>
+            </div>
+          </>
+        ) : null}
       </div>
 
       <div>
@@ -100,13 +174,13 @@ export function SignatureSettings({ initial }: { initial: { dataUrl: string | nu
             {dataUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={dataUrl} alt="" style={{ width: width * 0.55 }} className="max-h-14 object-contain" /> : <span className="h-9" />}
             <b>{line || "REGIONAL HEAD"}</b>
           </span>
-          {footer ? <span className="mt-2 whitespace-pre-line text-[10px] font-bold">{`AREA OFFICER: ${initial.name.toUpperCase()}\nCELL NUMBER: ${phone}`}</span> : null}
+          {footer && footerName ? <span className="mt-2 whitespace-pre-line text-[10px] font-bold">{`AREA OFFICER: ${footerName.toUpperCase()}${footerCell ? `\nCELL NUMBER: ${footerCell}` : ""}`}</span> : null}
         </div>
       </div>
 
       <p className="px-1 text-[12px] text-soft">Only you can sign with this signature. Every notice records whose signature it carries{initial.hasPin || pin ? ", and your PIN is asked before a batch is signed" : ""}.</p>
-      {msg ? <p className="px-1 text-[13px] font-medium text-brand">{msg}</p> : null}
-      <button className="btn btn-primary" disabled={pending} onClick={save}>{pending ? "Saving…" : "Save signature"}</button>
+      {msg ? <p className={`px-1 text-[13px] font-medium ${msg.ok ? "text-brand" : "text-red-700"}`}>{msg.text}</p> : null}
+      <button className="btn btn-primary" disabled={pending || busy} onClick={save}>{pending ? "Saving…" : "Save"}</button>
     </div>
   );
 }
