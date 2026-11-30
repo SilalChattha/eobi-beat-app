@@ -21,7 +21,7 @@ export default async function Notices() {
     .where(inArray(schema.noticeBatches.beatId, me.beatIds)).orderBy(desc(schema.noticeBatches.createdAt)).limit(50) : [];
   return (
     <Shell width="narrow">
-      <PageHeader title="Notices" sub="Batches you and your team generated" right={<Link href="/leads?filter=due" className="btn btn-primary h-10 px-3.5 text-[13px]">New batch</Link>} />
+      <PageHeader title="Notices" sub="Batches you and your team generated" right={<Link href="/leads?filter=due" className="btn btn-primary min-h-10 px-3.5 text-[13px]">New batch</Link>} />
       {batches.length === 0 ? <Empty title="No batches yet" body="Go to Leads → Letter due, select businesses and tap Generate." /> : null}
       <div className="flex flex-col gap-2.5 px-4 lg:px-0">
         {batches.map(({ b, by, n, first, last }) => (
@@ -33,8 +33,8 @@ export default async function Notices() {
             <div className="text-[12px] text-muted">Ref {first}{n > 1 ? `–${last}` : ""} · by {by}{b.signedBy ? " · signed" : " · unsigned"}{b.voidedAt ? " · CANCELLED" : ""}</div>
             {!b.voidedAt ? (
               <div className="mt-2.5 flex gap-2">
-                <a href={`/api/notices/${b.id}/pdf`} target="_blank" className="btn btn-ghost h-9 flex-1 text-[13px]"><Icon name="doc" size={16} />PDF</a>
-                <a href={`/api/notices/${b.id}/register`} className="btn btn-ghost h-9 flex-1 text-[13px]"><Icon name="download" size={16} />Register</a>
+                <a href={`/api/notices/${b.id}/pdf`} target="_blank" className="btn btn-ghost min-h-9 flex-1 text-[13px]"><Icon name="doc" size={16} />PDF</a>
+                <a href={`/api/notices/${b.id}/register`} className="btn btn-ghost min-h-9 flex-1 text-[13px]"><Icon name="download" size={16} />Register</a>
                 {b.createdBy === me.id || me.role === "admin" ? <VoidButton batchId={b.id} /> : null}
               </div>
             ) : null}

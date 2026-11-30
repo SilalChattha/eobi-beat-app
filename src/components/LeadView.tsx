@@ -22,6 +22,8 @@ type Act = { id: number; kind: string; outcome: string; note: string; userId: nu
 type Chg = { id: number; field: string; oldValue: string | null; newValue: string | null; userId: number | null; userName: string; userColor: string; at: string };
 type N = { id: number; type: string; refNo: string; issueDate: string; voided: boolean; batchId: number | null };
 
+const ACTION = "flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-1 rounded-[14px] px-0.5 py-2 text-center text-[11px] font-semibold leading-tight tracking-tight";
+const CHAIN_LABEL: Record<string, string> = { letter1: "1st letter", reminder1: "1st reminder", final: "Final reminder", showcause: "Show cause" };
 const firstPhone = (p: string) => p.split(/[,/;]/)[0].replace(/[^\d+]/g, "");
 const waNumber = (p: string) => { const d = firstPhone(p).replace(/\D/g, ""); return d.startsWith("0") ? "92" + d.slice(1) : d; };
 const kindLabel = (k: string) => ACTIVITY_KINDS.find((x) => x.key === k)?.label ?? ({ notice: "Letter", note: "Note", import: "Imported", resolved: "Resolved", reopened: "Reopened" } as Record<string, string>)[k] ?? k;
@@ -136,49 +138,54 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           <div className="flex items-start gap-2">
             <h1 className="font-display min-w-0 flex-1 text-[26px] font-semibold leading-tight lg:text-[30px]">{lead.name}</h1>
             <button onClick={() => flag(lead.starred ? "unstar" : "star")} disabled={pending} aria-pressed={lead.starred} aria-label={lead.starred ? "Remove star" : "Star this employer"} title={lead.starred ? "Starred: tap to remove" : "Star this employer"}
-              className={`flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold ${lead.starred ? "border-[#FCD34D] bg-[#FEF3C7] text-[#92400E]" : "border-edge bg-white text-soft"}`}>
-              <Icon name="star" size={17} strokeWidth={2.2} className={lead.starred ? "fill-[#F59E0B] text-[#D97706]" : ""} />{lead.starred ? "Starred" : "Star"}
+              className={`flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-[13px] font-semibold sm:px-3 ${lead.starred ? "border-[#FCD34D] bg-[#FEF3C7] text-[#92400E]" : "border-edge bg-white text-soft"}`}>
+              <Icon name="star" size={18} strokeWidth={2.2} className={lead.starred ? "fill-[#F59E0B] text-[#D97706]" : ""} /><span className="hidden sm:inline">{lead.starred ? "Starred" : "Star"}</span>
             </button>
           </div>
-          <p className="text-[13px] leading-snug text-muted">{lead.address || [lead.location, lead.area].filter(Boolean).join(", ")}</p>
+          <p className="mt-1 break-words text-[13px] leading-snug text-muted">{lead.address || [lead.location, lead.area].filter(Boolean).join(", ")}</p>
           {campaignName ? <p className="mt-0.5 text-[12px] text-muted">{campaignName}</p> : null}
         </div>
         <div className="grid grid-cols-4 gap-2 lg:max-w-lg">
           {lead.phones ? (
-            <a href={`tel:${firstPhone(lead.phones)}`} onClick={call} className="flex h-14 flex-col items-center justify-center gap-0.5 rounded-[14px] bg-brand text-[11px] font-semibold text-white"><Icon name="phone" size={18} />Call</a>
+            <a href={`tel:${firstPhone(lead.phones)}`} onClick={call} className={`${ACTION} bg-brand text-white`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Call</span></a>
           ) : (
-            <button onClick={() => setEditing(true)} className="flex h-14 flex-col items-center justify-center gap-0.5 rounded-[14px] border border-dashed border-edge bg-white text-[11px] font-semibold text-muted"><Icon name="phone" size={18} />Add phone</button>
+            <button onClick={() => setEditing(true)} className={`${ACTION} border border-dashed border-edge bg-white text-muted`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Add phone</span></button>
           )}
-          <a href={lead.phones ? `https://wa.me/${waNumber(lead.phones)}` : undefined} target="_blank" rel="noreferrer" aria-disabled={!lead.phones} className={`flex h-14 flex-col items-center justify-center gap-0.5 rounded-[14px] border border-edge bg-white text-[11px] font-semibold ${lead.phones ? "text-ink" : "pointer-events-none text-muted opacity-60"}`}><Icon name="whatsapp" size={18} className="text-brand" />WhatsApp</a>
-          <button onClick={() => setLogOpen({ kind: "visit" })} className="flex h-14 flex-col items-center justify-center gap-0.5 rounded-[14px] border border-edge bg-white text-[11px] font-semibold"><Icon name="edit" size={18} className="text-brand" />Log</button>
-          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lead.name} ${lead.address || lead.location} Lahore`)}`} target="_blank" rel="noreferrer" className="flex h-14 flex-col items-center justify-center gap-0.5 rounded-[14px] border border-edge bg-white text-[11px] font-semibold"><Icon name="pin" size={18} className="text-brand" />Directions</a>
+          <a href={lead.phones ? `https://wa.me/${waNumber(lead.phones)}` : undefined} target="_blank" rel="noreferrer" aria-disabled={!lead.phones} className={`${ACTION} border border-edge bg-white ${lead.phones ? "text-ink" : "pointer-events-none text-muted opacity-60"}`}><Icon name="whatsapp" size={18} className="text-brand" /><span className="max-w-full truncate">WhatsApp</span></a>
+          <button onClick={() => setLogOpen({ kind: "visit" })} className={`${ACTION} border border-edge bg-white`}><Icon name="edit" size={18} className="text-brand" /><span className="max-w-full truncate">Log</span></button>
+          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lead.name} ${lead.address || lead.location} Lahore`)}`} target="_blank" rel="noreferrer" className={`${ACTION} border border-edge bg-white`}><Icon name="pin" size={18} className="text-brand" /><span className="max-w-full truncate">Map</span></a>
         </div>
 
-        {/* letter chain */}
-        <div className="card grid grid-cols-4 gap-1.5 p-3">
-          {LETTERS.map((L) => {
-            const n = ch[L.key];
-            return (
-              <div key={L.key} className="flex flex-col gap-1">
-                <span className="h-1 rounded" style={{ background: n ? L.color : "#E4E8E3" }} />
-                <span className="text-[10px] font-bold uppercase text-muted">{L.short}</span>
-                <span className="text-[11px] font-semibold">{n ? `${n.refNo} · ${dmy(n.issueDate).slice(0, 6)}${n.issueDate.slice(2, 4)}` : "—"}</span>
-              </div>
-            );
-          })}
-        </div>
-        {nx.type && !lead.resolvedAt ? (
-          <div className="flex items-center gap-2">
-            <a href={`/api/notices/preview?leadId=${lead.id}&type=${nx.type}`} target="_blank" className="btn btn-ghost h-10 flex-1 text-[13px]">Preview {letterOf(nx.type).label}</a>
-            <Link href={`/notices/new?ids=${lead.id}`} className="btn btn-primary h-10 flex-1 text-[13px]">Issue it</Link>
+        {/* letter chain: 2×2 on phones, one row on wider screens */}
+        <div className="card p-3">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-4">
+            {LETTERS.map((L) => {
+              const n = ch[L.key];
+              return (
+                <div key={L.key} className="flex min-w-0 flex-col gap-1">
+                  <span className="h-1 rounded" style={{ background: n ? L.color : "#E4E8E3" }} />
+                  <span className="truncate text-[11px] font-bold text-muted">{CHAIN_LABEL[L.key]}</span>
+                  <span className="truncate text-[13px] font-semibold">{n ? <>{n.refNo} <span className="font-normal text-muted">· {dmy(n.issueDate)}</span></> : <span className="text-muted">Not sent</span>}</span>
+                </div>
+              );
+            })}
           </div>
-        ) : null}
+          {nx.type && !lead.resolvedAt ? (
+            <div className="mt-3 flex flex-col gap-2 border-t border-[#F1F3F0] pt-3 sm:flex-row sm:items-center">
+              <span className="min-w-0 flex-1 text-[13px]"><span className="text-muted">Next: </span><b className="font-semibold">{letterOf(nx.type).label}</b></span>
+              <div className="flex gap-2">
+                <a href={`/api/notices/preview?leadId=${lead.id}&type=${nx.type}`} target="_blank" className="btn btn-ghost min-h-11 flex-1 px-4 text-[14px] sm:flex-none">Preview</a>
+                <Link href={`/notices/new?ids=${lead.id}`} className="btn btn-primary min-h-11 flex-1 px-4 text-[14px] sm:flex-none">Issue</Link>
+              </div>
+            </div>
+          ) : null}
+        </div>
 
         {lead.resolvedAt ? (
-          <div className="flex items-center gap-3 rounded-[14px] border border-line bg-[#F1F3F0] p-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border border-line bg-[#F1F3F0] p-3">
             <Icon name="resolve" size={20} className="shrink-0 text-brand" />
-            <span className="flex-1 text-[13px]"><b className="font-semibold">Resolved</b>{lead.resolvedBy ? ` by ${lead.resolvedBy.split(" ")[0]}` : ""} · {dmy(lead.resolvedAt.slice(0, 10))}<span className="block text-[12px] text-muted">Hidden from Today, counts and letters due.</span></span>
-            <button onClick={() => flag("reopen")} disabled={pending} className="btn btn-ghost h-9 px-3 text-[13px]">Reopen</button>
+            <span className="min-w-[60%] flex-1 text-[13px]"><b className="font-semibold">Resolved</b>{lead.resolvedBy ? ` by ${lead.resolvedBy.split(" ")[0]}` : ""} · {dmy(lead.resolvedAt.slice(0, 10))}<span className="block text-[12px] text-muted">Hidden from Today, counts and letters due.</span></span>
+            <button onClick={() => flag("reopen")} disabled={pending} className="btn btn-ghost min-h-10 shrink-0 px-3 text-[13px]">Reopen</button>
           </div>
         ) : resolving ? (
           <div className="card flex flex-col gap-2.5 p-3.5">
@@ -191,7 +198,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
             </div>
           </div>
         ) : (
-          <button onClick={() => setResolving(true)} className="flex items-center justify-center gap-2 self-start rounded-xl px-1 py-1 text-[13px] font-semibold text-muted hover:text-ink"><Icon name="resolve" size={17} />Mark as resolved</button>
+          <button onClick={() => setResolving(true)} className="flex min-h-11 items-center justify-center gap-2 self-start rounded-xl px-1 text-[13px] font-semibold text-muted hover:text-ink"><Icon name="resolve" size={17} />Mark as resolved</button>
         )}
 
         {/* what changed since I last looked */}

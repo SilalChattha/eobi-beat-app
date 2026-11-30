@@ -21,11 +21,11 @@ export function CampaignsHome({ campaigns, totalLeads }: { campaigns: CampaignCa
   return (
     <div className="flex flex-col gap-4 px-5 pt-4 lg:px-0">
       <div className="flex items-end justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="font-display text-2xl font-semibold lg:text-[28px]">Leads</h1>
           <p className="text-[13px] text-muted">{campaigns.length} list{campaigns.length === 1 ? "" : "s"} · {totalLeads} businesses</p>
         </div>
-        <Link href="/import" className="btn btn-ghost h-10 px-3.5 text-[13px]"><Icon name="upload" size={16} />Import</Link>
+        <Link href="/import" className="btn btn-ghost min-h-10 shrink-0 px-3.5 text-[13px]"><Icon name="upload" size={16} />Import</Link>
       </div>
 
       <form onSubmit={go} className="flex h-12 items-center gap-2.5 rounded-[14px] border border-edge bg-white px-3.5 lg:max-w-xl">
@@ -34,11 +34,11 @@ export function CampaignsHome({ campaigns, totalLeads }: { campaigns: CampaignCa
         {q ? <button className="text-[13px] font-semibold text-brand">Search</button> : null}
       </form>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {campaigns.map((c) => {
           const notStarted = c.total - c.worked - c.letters - c.showcause - c.registered;
           return (
-            <Link key={c.id} href={`/leads?c=${c.id}`} className="card flex flex-col gap-3 p-4 transition-shadow hover:shadow-[0_4px_16px_rgba(15,26,20,0.08)]">
+            <Link key={c.id} href={`/leads?c=${c.id}`} className="card flex min-w-0 flex-col gap-3 p-4 transition-shadow hover:shadow-[0_4px_16px_rgba(15,26,20,0.08)]">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate text-[16px] font-semibold">{c.name}</div>
@@ -50,9 +50,9 @@ export function CampaignsHome({ campaigns, totalLeads }: { campaigns: CampaignCa
                 {SEG.map((s) => (c[s.key] ? <div key={s.key} style={{ flex: c[s.key], background: s.color }} /> : null))}
                 {notStarted > 0 ? <div style={{ flex: notStarted }} /> : null}
               </div>
-              <div className="grid grid-cols-4 gap-1 text-center">
+              <div className="grid grid-cols-4 gap-1 text-center [&>div]:min-w-0">
                 {[["Not visited", notStarted], ["Letters", c.letters], ["Show cause", c.showcause], ["Registered", c.registered]].map(([l, n]) => (
-                  <div key={l as string}><div className="text-[15px] font-semibold">{n}</div><div className="text-[10px] font-medium uppercase tracking-wide text-muted">{l}</div></div>
+                  <div key={l as string}><div className="text-[15px] font-semibold">{n}</div><div className="text-[10px] font-medium uppercase leading-tight tracking-wide text-muted [overflow-wrap:anywhere]">{l}</div></div>
                 ))}
               </div>
               {c.due || c.unseen || c.starred || c.resolved ? (

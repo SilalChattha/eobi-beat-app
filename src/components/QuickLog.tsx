@@ -58,16 +58,16 @@ export function QuickLog({ lead, today, initialKind, onClose }: { lead: { id: nu
           <div className="font-display text-xl font-semibold">{title}</div>
           <div className="text-[13px] text-muted">{lead.name}</div>
         </div>
-        <div className="grid grid-cols-5 gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {ACTIVITY_KINDS.map((k) => (
-            <button key={k.key} onClick={() => setKind(k.key)} className={`h-10 rounded-[10px] border text-[12px] font-semibold ${kind === k.key ? "border-brand bg-brand text-white" : "border-edge bg-white text-soft"}`}>{k.label}</button>
+            <button key={k.key} onClick={() => setKind(k.key)} className={`min-h-10 min-w-fit grow basis-0 rounded-[10px] border px-2.5 py-1 text-[13px] font-semibold leading-tight ${kind === k.key ? "border-brand bg-brand text-white" : "border-edge bg-white text-soft"}`}>{k.label}</button>
           ))}
         </div>
         <div className="flex flex-col gap-2">
           <span className="label">Outcome</span>
           <div className="flex flex-wrap gap-2">
             {OUTCOMES.map((o) => (
-              <button key={o} onClick={() => setOutcome(outcome === o ? "" : o)} className={`chip h-8 text-[12px] ${outcome === o ? "chip-on" : ""}`}>{o}</button>
+              <button key={o} onClick={() => setOutcome(outcome === o ? "" : o)} className={`chip min-h-8 text-[12px] ${outcome === o ? "chip-on" : ""}`}>{o}</button>
             ))}
           </div>
         </div>
@@ -77,11 +77,11 @@ export function QuickLog({ lead, today, initialKind, onClose }: { lead: { id: nu
         </label>
         <div className="flex flex-col gap-2">
           <span className="label">Follow up</span>
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {FOLLOWS.map((f) => (
-              <button key={f.label} onClick={() => setFollow(f.days)} className={`h-10 rounded-[10px] border text-[12px] font-semibold ${follow === f.days ? "border-brand bg-brand text-white" : "border-edge bg-white text-soft"}`}>{f.label}</button>
+              <button key={f.label} onClick={() => setFollow(f.days)} className={`min-h-10 min-w-fit grow basis-0 rounded-[10px] border px-2.5 py-1 text-[13px] font-semibold leading-tight ${follow === f.days ? "border-brand bg-brand text-white" : "border-edge bg-white text-soft"}`}>{f.label}</button>
             ))}
-            <button onClick={() => setFollow("pick")} className={`h-10 rounded-[10px] border text-[12px] font-semibold ${follow === "pick" ? "border-brand bg-brand text-white" : "border-edge bg-white text-soft"}`}>Date</button>
+            <button onClick={() => setFollow("pick")} className={`min-h-10 min-w-fit grow basis-0 rounded-[10px] border px-2.5 py-1 text-[13px] font-semibold leading-tight ${follow === "pick" ? "border-brand bg-brand text-white" : "border-edge bg-white text-soft"}`}>Date</button>
           </div>
           {follow === "pick" ? <input type="date" className="input" value={pickDate} min={today} onChange={(e) => setPickDate(e.target.value)} /> : null}
         </div>

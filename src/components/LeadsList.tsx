@@ -125,7 +125,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
             )}
           </div>
           <div className="flex gap-2">
-            {campaignId ? <a href={`/api/export?campaignId=${campaignId}`} className="btn btn-ghost h-10 px-3 text-[13px]" aria-label="Export to Excel"><Icon name="download" size={18} /></a> : null}
+            {campaignId ? <a href={`/api/export?campaignId=${campaignId}`} className="btn btn-ghost min-h-10 px-3 text-[13px]" aria-label="Export to Excel"><Icon name="download" size={18} /></a> : null}
           </div>
         </div>
         <label className="flex h-11 items-center gap-2.5 rounded-[14px] border border-edge bg-white px-3.5 lg:max-w-md">
@@ -138,7 +138,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
             const count = f.key === "due" ? enriched.filter((l) => l.letterDue).length : f.key === "unseen" ? unseen.length
               : f.key === "starred" ? enriched.filter((l) => l.starred && !l.resolved).length : f.key === "resolved" ? enriched.filter((l) => l.resolved).length : null;
             return (
-              <button key={f.key} onClick={() => setFilter(f.key)} className={`chip ${filter === f.key ? "chip-on" : ""}`}>
+              <button key={f.key} onClick={() => setFilter(f.key)} className={`chip shrink-0 whitespace-nowrap ${filter === f.key ? "chip-on" : ""}`}>
                 {f.label}{count ? ` · ${count}` : ""}
               </button>
             );

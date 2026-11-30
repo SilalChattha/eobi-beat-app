@@ -121,8 +121,8 @@ export function SignatureSettings({ initial, team }: {
             : <span className="text-[13px] text-muted">No signature yet</span>}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <button className="btn btn-ghost h-10 text-[13px]" onClick={() => camRef.current?.click()}>Take photo</button>
-          <button className="btn btn-ghost h-10 text-[13px]" onClick={() => upRef.current?.click()}>Upload image</button>
+          <button className="btn btn-ghost min-h-10 text-[13px]" onClick={() => camRef.current?.click()}>Take photo</button>
+          <button className="btn btn-ghost min-h-10 text-[13px]" onClick={() => upRef.current?.click()}>Upload image</button>
           <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
           <input ref={upRef} type="file" accept="image/*" hidden onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
         </div>
@@ -153,7 +153,7 @@ export function SignatureSettings({ initial, team }: {
             {team.length > 1 ? (
               <div className="flex flex-wrap gap-2">
                 {team.map((m) => (
-                  <button key={m.id} onClick={() => pick(m)} className={`chip h-8 text-[12px] ${footerName === m.name ? "chip-on" : ""}`}>{m.name}</button>
+                  <button key={m.id} onClick={() => pick(m)} className={`chip min-h-8 text-[12px] ${footerName === m.name ? "chip-on" : ""}`}>{m.name}</button>
                 ))}
               </div>
             ) : null}

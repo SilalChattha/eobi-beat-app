@@ -61,7 +61,7 @@ export function RegionCard({ office, beats, officerCount }: { office: Office; be
         <form action={beatAction} className="flex items-center gap-2 px-4 py-2.5">
           <input type="hidden" name="officeId" value={office.id} />
           <input className="input h-9 text-[14px]" name="name" placeholder="New beat, e.g. Beat E" />
-          <button className="btn btn-ghost h-9 shrink-0 whitespace-nowrap px-3 text-[13px]" disabled={beatPending}>Add beat</button>
+          <button className="btn btn-ghost min-h-9 shrink-0 whitespace-nowrap px-3 text-[13px]" disabled={beatPending}>Add beat</button>
         </form>
         {beatState?.error ? <p className="px-4 pb-2 text-[12px] text-red-700">{beatState.error}</p> : null}
       </div>
@@ -78,7 +78,7 @@ function BeatRow({ beat }: { beat: { id: number; name: string; members: { id: nu
       {editing ? (
         <form className="flex flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); start(async () => { await renameBeat(beat.id, name); setEditing(false); }); }}>
           <input className="input h-9 text-[14px]" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-          <button className="btn btn-primary h-9 px-3 text-[13px]" disabled={pending}>Save</button>
+          <button className="btn btn-primary min-h-9 px-3 text-[13px]" disabled={pending}>Save</button>
         </form>
       ) : (
         <>
@@ -169,7 +169,7 @@ export function OfficerRow({ officer, beatIds, regions, beats, isMe }: {
               return (
                 <div key={r.id} className="flex flex-wrap items-center gap-1.5">
                   <span className="w-14 text-[11px] font-bold text-muted">{r.code}</span>
-                  {rb.map((b) => <button key={b.id} onClick={() => toggleBeat(b.id)} className={`chip h-8 text-[12px] ${f.beatIds.includes(b.id) ? "chip-on" : ""}`}>{b.name}</button>)}
+                  {rb.map((b) => <button key={b.id} onClick={() => toggleBeat(b.id)} className={`chip min-h-8 text-[12px] ${f.beatIds.includes(b.id) ? "chip-on" : ""}`}>{b.name}</button>)}
                 </div>
               );
             })}
@@ -215,8 +215,8 @@ export function InviteForm({ regions, beats }: { regions: Region[]; beats: BeatL
           <span className="text-[12px] font-semibold text-brand">Invite link (works once, 7 days)</span>
           <code className="break-all text-[12px]">{link}</code>
           <div className="flex gap-2">
-            <button type="button" className="btn btn-ghost h-9 flex-1 text-[13px]" onClick={() => { navigator.clipboard.writeText(link); setCopied(true); }}>{copied ? "Copied" : "Copy link"}</button>
-            <a className="btn btn-primary h-9 flex-1 text-[13px]" href={`https://wa.me/?text=${encodeURIComponent(`Join our beat on Beat App: ${link}`)}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+            <button type="button" className="btn btn-ghost min-h-9 flex-1 text-[13px]" onClick={() => { navigator.clipboard.writeText(link); setCopied(true); }}>{copied ? "Copied" : "Copy link"}</button>
+            <a className="btn btn-primary min-h-9 flex-1 text-[13px]" href={`https://wa.me/?text=${encodeURIComponent(`Join our beat on Beat App: ${link}`)}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>
           </div>
         </div>
       ) : null}

@@ -66,7 +66,7 @@ export function Sidebar({ me }: { me: { name: string; email: string; color: stri
           <span className="block truncate text-[11px] text-muted">EOBI · {me.beats.length > 2 ? `${me.beats.length} beats` : me.beats.join(", ") || "No beat"}</span>
         </span>
       </Link>
-      <Link href="/leads/new" className="btn btn-primary mb-5 h-10 text-[14px]"><Icon name="plus" size={18} />Add business</Link>
+      <Link href="/leads/new" className="btn btn-primary mb-5 min-h-10 text-[14px]"><Icon name="plus" size={18} />Add business</Link>
       <nav className="flex flex-1 flex-col gap-5">
         {groups.map((g, i) => (
           <div key={i} className="flex flex-col gap-0.5">

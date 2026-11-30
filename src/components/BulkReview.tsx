@@ -78,7 +78,7 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
         <div className="flex flex-col gap-2.5 lg:sticky lg:top-4 lg:order-2">
         <div className="card grid grid-cols-2 overflow-hidden">
           <label className="flex flex-col gap-0.5 border-r border-[#EEF1ED] px-3.5 py-2.5"><span className="label">Issue date</span><input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="bg-transparent text-[14px] font-semibold outline-none" /></label>
-          <label className="flex flex-col gap-0.5 px-3.5 py-2.5"><span className="label">First ref. no.</span><input inputMode="numeric" value={firstRef} onChange={(e) => setFirstRef(e.target.value.replace(/\D/g, ""))} className="bg-transparent text-[14px] font-semibold outline-none" /><span className="text-[10px] text-muted">{refPrefix}{firstRef}{due.length > 1 ? ` → ${Number(firstRef) + due.length - 1}` : ""}</span></label>
+          <label className="flex flex-col gap-0.5 px-3.5 py-2.5"><span className="label">First ref. no.</span><input inputMode="numeric" value={firstRef} onChange={(e) => setFirstRef(e.target.value.replace(/\D/g, ""))} className="bg-transparent text-[14px] font-semibold outline-none" /><span className="text-[10px] text-muted [overflow-wrap:anywhere]">{refPrefix}{firstRef}{due.length > 1 ? ` → ${Number(firstRef) + due.length - 1}` : ""}</span></label>
         </div>
         <div className="card flex flex-col gap-2.5 p-3.5">
           <button onClick={() => setPrintFooter(!printFooter)} className="flex items-center gap-3 text-left">
@@ -89,7 +89,7 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
             <>
               {team.length > 1 ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {team.map((m) => <button key={m.id} onClick={() => { setOfficerName(m.name); setOfficerCell(m.phone); }} className={`chip h-8 text-[12px] ${officerName === m.name ? "chip-on" : ""}`}>{m.name}</button>)}
+                  {team.map((m) => <button key={m.id} onClick={() => { setOfficerName(m.name); setOfficerCell(m.phone); }} className={`chip min-h-8 text-[12px] ${officerName === m.name ? "chip-on" : ""}`}>{m.name}</button>)}
                 </div>
               ) : null}
               <div className="grid grid-cols-2 gap-2">
@@ -166,9 +166,9 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
 function OverridePicker({ leadId, onPick }: { leadId: number; onPick: (id: number, v: string) => void }) {
   return (
     <div className="flex flex-wrap gap-1.5 px-3.5 pb-2.5 pl-8">
-      <button className="chip h-8 text-[12px]" onClick={() => onPick(leadId, "auto")}>Automatic</button>
-      {LETTERS.map((l) => <button key={l.key} className="chip h-8 text-[12px]" onClick={() => onPick(leadId, l.key)}>{l.short}</button>)}
-      <button className="chip h-8 text-[12px]" onClick={() => onPick(leadId, "skip")}>Skip</button>
+      <button className="chip min-h-8 text-[12px]" onClick={() => onPick(leadId, "auto")}>Automatic</button>
+      {LETTERS.map((l) => <button key={l.key} className="chip min-h-8 text-[12px]" onClick={() => onPick(leadId, l.key)}>{l.short}</button>)}
+      <button className="chip min-h-8 text-[12px]" onClick={() => onPick(leadId, "skip")}>Skip</button>
     </div>
   );
 }
