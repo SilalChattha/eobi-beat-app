@@ -5,6 +5,11 @@ const nextConfig = {
   serverExternalPackages: ["@react-pdf/renderer", "@react-pdf/font", "@react-pdf/pdfkit", "pdfkit", "fontkit"],
   // Make sure Vercel ships those font files and the letterhead logo with the PDF routes.
   outputFileTracingIncludes: {
+    "/n/**/*": [
+      "./node_modules/pdfkit/js/standard-fonts/**/*",
+      "./node_modules/pdfkit/js/data/**/*",
+      "./public/eobi-logo.png",
+    ],
     "/api/notices/**/*": [
       "./node_modules/pdfkit/js/standard-fonts/**/*",
       "./node_modules/pdfkit/js/data/**/*",

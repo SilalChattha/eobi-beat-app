@@ -6,6 +6,7 @@ import { BackButton } from "./ui";
 import { LETTERS, LETTER_ORDER, type LetterKey } from "@/lib/constants";
 import type { PlanItem } from "@/lib/notices";
 import { planAction, createBatchAction } from "@/app/notices/actions";
+import { addDays, dmy } from "@/lib/dates";
 
 const TINT: Record<string, string> = { letter1: "#FFF6E6", reminder1: "#FEF0E2", final: "#FDE9DF", showcause: "#FBE3E1" };
 const NOTE: Record<string, string> = {
@@ -29,11 +30,26 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
   const [editing, setEditing] = useState<number | null>(null);
   const [pending, start] = useTransition();
   const [err, setErr] = useState("");
-  const [result, setResult] = useState<{ batchId: number; count: number; first: number; last: number } | null>(null);
+  const [result, setResult] = useState<{ batchId: number; count: number; first: number; last: number; recorded?: boolean } | null>(null);
+  const [recordOnly, setRecordOnly] = useState(false);
+  const [refs, setRefs] = useState<Record<number, string>>({});
+  const dateOpts = [
+    { label: "Today", value: today },
+    { label: "Yesterday", value: addDays(today, -1) },
+    { label: "A week ago", value: addDays(today, -7) },
+  ];
 
   const due = plan.filter((p) => p.type);
   const skipped = plan.filter((p) => !p.type);
   const refOf = (leadId: number) => { const i = due.findIndex((d) => d.leadId === leadId); return i < 0 ? "" : String(Number(firstRef) + i); };
+  /** Record-only: type the first ref and the rest fill in as a series (each one can still be edited). */
+  const fillSeries = (start: string) => {
+    const n = Number(start);
+    if (!start || !n) return;
+    const next: Record<number, string> = {};
+    due.forEach((d, i) => { next[d.leadId] = String(n + i); });
+    setRefs(next);
+  };
 
   const setOverride = (leadId: number, v: string) => start(async () => {
     const next = { ...overrides };
@@ -48,19 +64,26 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
     const r = await createBatchAction({
       leadIds, overrides, issueDate, officerName: printFooter ? officerName.trim() : "", officerCell: printFooter ? officerCell.trim() : "", sign, pin: pin || undefined,
       firstRef: Number(firstRef) !== nextRef ? Number(firstRef) : null,
+      recordOnly, refs: recordOnly ? refs : undefined,
     });
-    if (r.error) setErr(r.error); else setResult(r as { batchId: number; count: number; first: number; last: number });
+    if (r.error) setErr(r.error); else setResult(r as { batchId: number; count: number; first: number; last: number; recorded?: boolean });
   });
 
   if (result) {
     return (
       <main className="mx-auto flex max-w-xl flex-col gap-4 px-5 py-8 lg:py-12">
         <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white"><Icon name="check" size={28} strokeWidth={3} /></span>
-        <h1 className="font-display text-2xl font-semibold">{result.count} notices recorded</h1>
-        <p className="text-[14px] text-muted">Ref. {result.first}{result.count > 1 ? ` → ${result.last}` : ""}. Each business&apos;s file now shows its letter, and a follow-up is set for the reply deadline.</p>
+        <h1 className="font-display text-2xl font-semibold">{result.count} {result.recorded ? `letter${result.count === 1 ? "" : "s"} recorded as sent on ${dmy(issueDate)}` : "notices recorded"}</h1>
+        {result.recorded ? (
+          <>
+            <p className="text-[14px] text-muted">Each business now shows the letter in its history, the next letter due is worked out from it, and a follow-up is set. No dispatch numbers were used.</p>
+            <Link href="/leads" className="btn btn-primary">Back to leads</Link>
+          </>
+        ) : null}
+        {result.recorded ? null : <><p className="text-[14px] text-muted">Ref. {result.first}{result.count > 1 ? ` → ${result.last}` : ""}. Each business&apos;s file now shows its letter, and a follow-up is set for the reply deadline.</p>
         <a href={`/api/notices/${result.batchId}/pdf`} target="_blank" className="btn btn-primary"><Icon name="doc" />Open print-ready PDF</a>
         <a href={`/api/notices/${result.batchId}/register`} className="btn btn-ghost"><Icon name="download" />Download dispatch register (.xlsx)</a>
-        <Link href="/leads" className="btn btn-ghost">Back to leads</Link>
+        <Link href="/leads" className="btn btn-ghost">Back to leads</Link></>}
       </main>
     );
   }
@@ -77,9 +100,29 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
       <div className="flex flex-col gap-2.5 px-4 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-6 lg:px-0">
         <div className="flex flex-col gap-2.5 lg:sticky lg:top-4 lg:order-2">
         <div className="card grid grid-cols-2 overflow-hidden">
-          <label className="flex flex-col gap-0.5 border-r border-[#EEF1ED] px-3.5 py-2.5"><span className="label">Issue date</span><input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="bg-transparent text-[14px] font-semibold outline-none" /></label>
-          <label className="flex flex-col gap-0.5 px-3.5 py-2.5"><span className="label">First ref. no.</span><input inputMode="numeric" value={firstRef} onChange={(e) => setFirstRef(e.target.value.replace(/\D/g, ""))} className="bg-transparent text-[14px] font-semibold outline-none" /><span className="text-[10px] text-muted [overflow-wrap:anywhere]">{refPrefix}{firstRef}{due.length > 1 ? ` → ${Number(firstRef) + due.length - 1}` : ""}</span></label>
+          <div className={`flex flex-col gap-1.5 px-3.5 py-2.5 ${recordOnly ? "col-span-2" : "border-r border-[#EEF1ED]"}`}>
+            <label className="flex flex-col gap-0.5"><span className="label">{recordOnly ? "Date they were sent" : "Issue date"}</span>
+              <input type="date" value={issueDate} max={today} onChange={(e) => e.target.value && setIssueDate(e.target.value)} className="bg-transparent text-[15px] font-semibold outline-none" />
+            </label>
+            <div className="flex flex-wrap gap-1">
+              {dateOpts.map((o) => <button key={o.label} onClick={() => setIssueDate(o.value)} className={`chip min-h-7 px-2.5 text-[11px] ${issueDate === o.value ? "chip-on" : ""}`}>{o.label}</button>)}
+            </div>
+          </div>
+          {recordOnly ? null : <label className="flex flex-col gap-0.5 px-3.5 py-2.5"><span className="label">First ref. no.</span><input inputMode="numeric" value={firstRef} onChange={(e) => setFirstRef(e.target.value.replace(/\D/g, ""))} className="bg-transparent text-[14px] font-semibold outline-none" /><span className="text-[10px] text-muted [overflow-wrap:anywhere]">{refPrefix}{firstRef}{due.length > 1 ? ` → ${Number(firstRef) + due.length - 1}` : ""}</span></label>}
         </div>
+        <div className={`card flex flex-col gap-2 p-3.5 ${recordOnly ? "border-[#C4B5FD] bg-[#F5F3FF]" : ""}`}>
+          <button onClick={() => { setRecordOnly(!recordOnly); setErr(""); if (!recordOnly && issueDate === today) setIssueDate(addDays(today, -7)); }} className="flex items-center gap-3 text-left">
+            <span className="flex-1"><span className="block text-[14px] font-semibold">Already sent on paper: record only</span><span className="block text-[12px] text-muted">For letters these businesses already received. Saves the date and each ref. no.; nothing is printed and no dispatch numbers are used.</span></span>
+            <span className={`flex h-6 w-10 shrink-0 rounded-full p-0.5 ${recordOnly ? "justify-end bg-[#7C3AED]" : "justify-start bg-[#C9CFC8]"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
+          </button>
+          {recordOnly ? (
+            <label className="flex flex-col gap-1"><span className="label">Fill ref. nos. as a series from</span>
+              <input className="input" inputMode="numeric" placeholder="e.g. 3145" onChange={(e) => fillSeries(e.target.value.replace(/\D/g, ""))} />
+              <span className="text-[11px] text-muted">Or type each letter's ref. no. in the list.</span>
+            </label>
+          ) : null}
+        </div>
+        {recordOnly ? null : <>
         <div className="card flex flex-col gap-2.5 p-3.5">
           <button onClick={() => setPrintFooter(!printFooter)} className="flex items-center gap-3 text-left">
             <span className="flex-1"><span className="block text-[14px] font-semibold">Area officer at the foot</span><span className="block text-[12px] text-muted">Printed as AREA OFFICER / CELL NUMBER</span></span>
@@ -108,9 +151,10 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
           </button>
           {sign && me.hasPin ? <input className="input" inputMode="numeric" type="password" placeholder="Your PIN" value={pin} onChange={(e) => setPin(e.target.value)} /> : null}
         </div>
+        </>}
           <div className="hidden flex-col gap-2 lg:flex">
-            {err ? <p className="text-[13px] font-medium text-red-700">{err}</p> : <p className="text-[12px] text-muted">One combined PDF ({due.length} pages) + dispatch register</p>}
-            <button className="btn btn-primary" disabled={pending || !due.length || !firstRef} onClick={generate}>{pending ? "Working…" : `Generate & record ${due.length} notices`}</button>
+            {err ? <p className="text-[13px] font-medium text-red-700">{err}</p> : <p className="text-[12px] text-muted">{recordOnly ? "Saved to each business's history; nothing printed" : `One combined PDF (${due.length} pages) + dispatch register`}</p>}
+            <button className="btn btn-primary" disabled={pending || !due.length || (!recordOnly && !firstRef)} onClick={generate}>{pending ? "Working…" : recordOnly ? `Record ${due.length} letter${due.length === 1 ? "" : "s"} as sent` : `Generate & record ${due.length} notices`}</button>
           </div>
         </div>
         <div className="flex flex-col gap-2.5 lg:order-1">
@@ -127,10 +171,16 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
               </div>
               {rows.map((r) => (
                 <div key={r.leadId} className="border-t border-[#F1F3F0]">
-                  <button onClick={() => setEditing(editing === r.leadId ? null : r.leadId)} className="flex w-full items-center justify-between gap-2 py-2 pl-8 pr-3.5 text-left text-[13px]">
-                    <span className="min-w-0 truncate">{r.name}{overrides[r.leadId] ? <span className="ml-1.5 text-[11px] font-semibold text-[#8A4B00]">changed</span> : null}</span>
-                    <span className="shrink-0 text-muted">Ref {refOf(r.leadId)}</span>
-                  </button>
+                  <div className="flex items-center gap-2 pr-3.5">
+                    <button onClick={() => setEditing(editing === r.leadId ? null : r.leadId)} className="flex min-h-10 min-w-0 flex-1 items-center gap-2 py-2 pl-8 text-left text-[13px]">
+                      <span className="min-w-0 truncate">{r.name}{overrides[r.leadId] ? <span className="ml-1.5 text-[11px] font-semibold text-[#8A4B00]">changed</span> : null}</span>
+                      {recordOnly ? null : <span className="ml-auto shrink-0 text-muted">Ref {refOf(r.leadId)}</span>}
+                    </button>
+                    {recordOnly ? (
+                      <input value={refs[r.leadId] ?? ""} onChange={(e) => setRefs({ ...refs, [r.leadId]: e.target.value })} placeholder="Ref no." inputMode="numeric" aria-label={`Ref. no. for ${r.name}`}
+                        className={`h-9 w-24 shrink-0 rounded-lg border bg-white px-2 text-right text-[13px] outline-none focus:border-[#7C3AED] ${refs[r.leadId]?.trim() ? "border-edge" : "border-[#C4B5FD]"}`} />
+                    ) : null}
+                  </div>
                   {editing === r.leadId ? <OverridePicker leadId={r.leadId} onPick={setOverride} /> : null}
                 </div>
               ))}
@@ -155,8 +205,8 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
 
       <div className="safe-bottom fixed inset-x-0 bottom-0 border-t border-line bg-white px-4 pt-3 lg:hidden">
         <div className="mx-auto flex max-w-xl flex-col gap-2">
-          {err ? <p className="text-center text-[13px] font-medium text-red-700">{err}</p> : <p className="text-center text-[12px] text-muted">One combined PDF ({due.length} pages) + dispatch register</p>}
-          <button className="btn btn-primary" disabled={pending || !due.length || !firstRef} onClick={generate}>{pending ? "Working…" : `Generate & record ${due.length} notices`}</button>
+          {err ? <p className="text-center text-[13px] font-medium text-red-700">{err}</p> : <p className="text-center text-[12px] text-muted">{recordOnly ? "Saved to each business's history; nothing printed" : `One combined PDF (${due.length} pages) + dispatch register`}</p>}
+          <button className="btn btn-primary" disabled={pending || !due.length || (!recordOnly && !firstRef)} onClick={generate}>{pending ? "Working…" : recordOnly ? `Record ${due.length} letter${due.length === 1 ? "" : "s"} as sent` : `Generate & record ${due.length} notices`}</button>
         </div>
       </div>
     </main>

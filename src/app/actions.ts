@@ -310,3 +310,34 @@ export async function flagLeadsAction(leadIds: number[], op: "star" | "unstar" |
   for (const id of leadIds.slice(0, 20)) revalidatePath(`/leads/${id}`);
   return { changed: n };
 }
+
+/* ---------------- WhatsApp ---------------- */
+
+/** A signed link to one notice's PDF (valid 30 days), for sending as a link on WhatsApp. */
+export async function noticeShareLink(noticeId: number): Promise<{ path?: string; error?: string }> {
+  const me = await requireMe();
+  const { noticeLetter } = await import("@/lib/notices");
+  const r = await noticeLetter(noticeId);
+  if (!r || !canSeeBeat(me, r.lead.beatId)) return { error: "Notice not found." };
+  const { signNoticeToken } = await import("@/lib/share");
+  return { path: `/n/${await signNoticeToken(noticeId)}` };
+}
+
+/** Record that a notice was sent on WhatsApp (and optionally keep a new number on the business). */
+export async function logWhatsAppSend(input: { leadId: number; noticeId: number; phone: string; method: "pdf" | "link"; savePhone: boolean }) {
+  const me = await requireMe();
+  const { noticeLetter } = await import("@/lib/notices");
+  const r = await noticeLetter(input.noticeId);
+  if (!r || r.lead.id !== input.leadId || !canSeeBeat(me, r.lead.beatId)) return { error: "Notice not found." };
+  const label = (await import("@/lib/constants")).letterOf(r.notice.type)?.label ?? "Notice";
+  await db.insert(activities).values({
+    leadId: input.leadId, userId: me.id, kind: "whatsapp", outcome: "Notice sent on WhatsApp",
+    note: `${label}, Ref ${r.notice.refNo}: ${input.method === "pdf" ? "PDF" : "link"} sent to ${input.phone}`,
+    meta: { noticeId: input.noticeId, phone: input.phone, method: input.method },
+  });
+  if (input.savePhone && input.phone && !r.lead.phones.replace(/\D/g, "").includes(input.phone.replace(/\D/g, "").slice(-10))) {
+    await applyPatch(me, input.leadId, { phones: [r.lead.phones, input.phone].filter(Boolean).join(", ") });
+  }
+  revalidatePath(`/leads/${input.leadId}`);
+  return { ok: true };
+}

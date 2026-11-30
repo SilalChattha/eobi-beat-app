@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import { Avatar, BackButton, StatusPill } from "./ui";
 import { Live } from "./Live";
 import { QuickLog } from "./QuickLog";
+import { SendWhatsApp } from "./SendWhatsApp";
 import { markSeenAction, updateLeadAction, logActivityAction, flagLeadsAction } from "@/app/actions";
 import { ACTIVITY_KINDS, LETTERS, STATUSES, fieldLabel, statusOf, letterOf } from "@/lib/constants";
 import { chain, nextLetter } from "@/lib/letters";
@@ -34,10 +35,13 @@ const display = (field: string, v: string | null) => {
   return v;
 };
 
-export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members }: {
+export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff }: {
   me: { id: number; name: string; color: string }; today: string; lead: Lead; fieldDefs: FieldDef[]; campaignName: string;
   notices: N[]; activities: Act[]; changes: Chg[]; seenAt: string; members: { id: number; name: string; color: string }[];
+  office: { name: string; refPrefix: string }; signoff: { name: string; cell: string };
 }) {
+  const [sending, setSending] = useState(false);
+  const issued = notices.filter((x) => !x.voided);
   const router = useRouter();
   const [logOpen, setLogOpen] = useState<null | { kind: string }>(null);
   const [editing, setEditing] = useState(false);
@@ -170,6 +174,11 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
               );
             })}
           </div>
+          {issued.length ? (
+            <button onClick={() => setSending(true)} className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#25D366]/40 bg-[#E9FBEF] px-3 text-[14px] font-semibold text-[#0B6B34]">
+              <Icon name="whatsapp" size={18} />Send {issued.length > 1 ? "a notice" : "notice"} on WhatsApp
+            </button>
+          ) : null}
           {nx.type && !lead.resolvedAt ? (
             <div className="mt-3 flex flex-col gap-2 border-t border-[#F1F3F0] pt-3 sm:flex-row sm:items-center">
               <span className="min-w-0 flex-1 text-[13px]"><span className="text-muted">Next: </span><b className="font-semibold">{letterOf(nx.type).label}</b></span>
@@ -290,6 +299,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
         <div className="mx-auto max-w-xl">{composer("fixed")}</div>
       </div>
 
+      {sending ? <SendWhatsApp lead={{ id: lead.id, name: lead.name, phones: lead.phones }} notices={issued} office={office} signoff={signoff} onClose={() => { setSending(false); router.refresh(); }} /> : null}
       {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status }} today={today} initialKind={logOpen.kind} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
     </div>
   );

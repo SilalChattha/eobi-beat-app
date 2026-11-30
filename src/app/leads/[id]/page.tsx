@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireMe } from "@/lib/session";
-import { leadFile } from "@/lib/server";
+import { defaultFooter, leadFile, officesForLeads } from "@/lib/server";
 import { LeadView } from "@/components/LeadView";
 import { todayPK } from "@/lib/dates";
 import { Shell } from "@/components/AppShell";
@@ -13,6 +13,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   let f;
   try { f = await leadFile(me, Number(id)); } catch { notFound(); }
   const iso = (d: Date) => d.toISOString();
+  const [office] = await officesForLeads([f.lead.id]);
+  const foot = defaultFooter(me);
   return (
     <Shell bottomNav={false}>
     <LeadView
@@ -32,6 +34,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       changes={f.changes.map((x) => ({ id: x.c.id, field: x.c.field, oldValue: x.c.oldValue, newValue: x.c.newValue, userId: x.c.userId, userName: x.userName ?? "Someone", userColor: x.userColor ?? "#5B675F", at: iso(x.c.createdAt) }))}
       seenAt={f.seenAt}
       members={f.members}
+      office={office ? { name: office.name, refPrefix: office.refPrefix } : { name: "", refPrefix: "" }}
+      signoff={{ name: foot.name, cell: foot.cell }}
     />
     </Shell>
   );

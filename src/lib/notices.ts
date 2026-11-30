@@ -38,9 +38,52 @@ export type BatchInput = {
   pin?: string;
   /** Optional manual first ref no.; otherwise the office serial is used. */
   firstRef?: number | null;
+  /**
+   * Letters already sent on paper: record them (date + each ref no.) without printing,
+   * without signing and without using up the office dispatch serial.
+   */
+  recordOnly?: boolean;
+  refs?: Record<number, string>;
 };
 
+/** Record letters that were already sent outside the app. */
+async function recordPastLetters(me: Me, input: BatchInput) {
+  const plan = (await planBatch(me, input.leadIds, input.overrides)).filter((p) => p.type);
+  if (!plan.length) throw new Error("None of the selected businesses is due a letter.");
+  const missing = plan.filter((p) => !String(input.refs?.[p.leadId] ?? "").trim());
+  if (missing.length) throw new Error(`Enter the ref. no. for ${missing.length === 1 ? missing[0].name : `${missing.length} letters`}.`);
+  const rows = plan.map((p) => ({ leadId: p.leadId, batchId: null, type: p.type!, refNo: String(input.refs![p.leadId]).trim(), issueDate: input.issueDate, createdBy: me.id }));
+  await db.insert(notices).values(rows);
+  await db.insert(activities).values(rows.map((r) => ({
+    leadId: r.leadId, userId: me.id, kind: "notice", outcome: letterOf(r.type).label,
+    note: `Ref ${r.refNo} · ${r.issueDate.split("-").reverse().join("/")} · recorded (already sent on paper)`, meta: { refNo: r.refNo, type: r.type, recorded: true },
+  })));
+  for (const p of plan) {
+    await applyPatch(me, p.leadId, { status: statusAfterLetter(p.status, p.type!), nextFollowUp: addDays(input.issueDate, letterOf(p.type!).replyDays) });
+  }
+  return { batchId: 0, count: rows.length, first: Number(rows[0].refNo) || 0, last: Number(rows[rows.length - 1].refNo) || 0, recorded: true };
+}
+
+/** Change the issue date of a batch (all its letters). Follow-ups move with it. */
+export async function changeBatchDate(me: Me, batchId: number, issueDate: string) {
+  const [b] = await db.select().from(noticeBatches).where(eq(noticeBatches.id, batchId));
+  if (!b || b.voidedAt) throw new Error("Batch not found.");
+  if (b.beatId && !canSeeBeat(me, b.beatId)) throw new Error("Not allowed.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) throw new Error("Pick a valid date.");
+  if (b.issueDate === issueDate) return 0;
+  const ns = await db.select().from(notices).where(eq(notices.batchId, batchId));
+  await db.update(noticeBatches).set({ issueDate }).where(eq(noticeBatches.id, batchId));
+  await db.update(notices).set({ issueDate }).where(eq(notices.batchId, batchId));
+  for (const n of ns) {
+    await applyPatch(me, n.leadId, { nextFollowUp: addDays(issueDate, letterOf(n.type).replyDays) });
+    await db.insert(activities).values({ leadId: n.leadId, userId: me.id, kind: "notice", outcome: "Date changed",
+      note: `${letterOf(n.type).label}, Ref ${n.refNo}: date changed from ${b.issueDate.split("-").reverse().join("/")} to ${issueDate.split("-").reverse().join("/")}` });
+  }
+  return ns.length;
+}
+
 export async function createBatch(me: Me, input: BatchInput) {
+  if (input.recordOnly) return recordPastLetters(me, input);
   if (input.sign) {
     if (!me.signatureDataUrl) throw new Error("Set up your signature first (Settings → My signature), or generate unsigned.");
     if (me.pinHash && !(input.pin && (await bcrypt.compare(input.pin, me.pinHash)))) throw new Error("PIN is wrong.");
@@ -109,4 +152,37 @@ export async function batchLetters(me: Me, batchId: number): Promise<{ letters: 
     footer: batch.officerName ? { officerName: batch.officerName, officerCell: batch.officerCell } : null,
   }));
   return { letters, batch, rows: ns.map(({ n, l }) => ({ refNo: n.refNo, type: n.type, name: l.name, address: l.address, issueDate: n.issueDate, location: l.location })) };
+}
+
+/**
+ * One letter, rebuilt exactly as it was issued (same ref no., date, signature, footer and citations).
+ * Letters back-filled from paper records have no batch: they use the region's letterhead, unsigned.
+ * No permission check here: callers check access first.
+ */
+export async function noticeLetter(noticeId: number) {
+  const [row] = await db.select({ n: notices, l: leads }).from(notices).innerJoin(leads, eq(leads.id, notices.leadId)).where(eq(notices.id, noticeId));
+  if (!row || row.n.voided) return null;
+  const { n, l } = row;
+  const [batch] = n.batchId ? await db.select().from(noticeBatches).where(eq(noticeBatches.id, n.batchId)) : [];
+  const [beat] = await db.select().from(schema.beats).where(eq(schema.beats.id, l.beatId));
+  const officeId = batch?.officeId ?? beat?.officeId;
+  const [office] = officeId ? await db.select().from(offices).where(eq(offices.id, officeId)) : [];
+  if (!office) return null;
+  const signer = batch?.signedBy ? (await db.select().from(users).where(eq(users.id, batch.signedBy)))[0] : null;
+  const history = await db.select().from(notices).where(eq(notices.leadId, l.id));
+  const letter: LetterData = {
+    type: n.type as LetterKey, refNo: n.refNo, issueDate: n.issueDate,
+    firmName: l.name, firmAddress: l.address, eobiNo: l.eobiNo || undefined,
+    cites: citations(history.filter((h) => h.id !== n.id && h.issueDate <= n.issueDate && !h.voided), n.type as LetterKey),
+    office: { name: office.name, addressLines: office.addressLines, phone: office.phone, refPrefix: office.refPrefix, templateSet: office.templateSet },
+    signature: signer ? { dataUrl: signer.signatureDataUrl, width: signer.signatureWidth, line: signer.signatoryLine } : { dataUrl: null, width: 150, line: office.signatoryDefault },
+    footer: batch?.officerName ? { officerName: batch.officerName, officerCell: batch.officerCell } : null,
+  };
+  return { letter, notice: n, lead: l, office, batch: batch ?? null };
+}
+
+/** File name a recipient sees, e.g. "EOBI Show Cause Notice 6975 - Zufta Travel.pdf". */
+export function noticeFileName(type: string, refNo: string, firm: string) {
+  const label = letterOf(type)?.label ?? "Notice";
+  return `EOBI ${label} ${refNo} - ${firm}`.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) + ".pdf";
 }
