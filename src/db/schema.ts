@@ -91,6 +91,11 @@ export const leads = pgTable("leads", {
   followUpNote: text("follow_up_note").notNull().default(""),
   extra: jsonb("extra").$type<Record<string, string>>().notNull().default({}),
   rowIndex: integer("row_index").notNull().default(0),
+  /** Employer of interest: shown in the Starred filter and on Today. Shared with the team. */
+  starred: boolean("starred").notNull().default(false),
+  /** Resolved leads drop out of Today, counts, letters due and bulk notices until reopened. */
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  resolvedBy: integer("resolved_by"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   updatedBy: integer("updated_by").references(() => users.id),

@@ -20,11 +20,17 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   if (!sp.c && !sp.q && !sp.filter) {
     const beats = await myBeats(me);
     const ids = camps.map((c) => c.id);
-    const counts = ids.length ? await db.select({ c: schema.leads.campaignId, status: schema.leads.status, n: sql<number>`count(*)::int` })
-      .from(schema.leads).where(inArray(schema.leads.campaignId, ids)).groupBy(schema.leads.campaignId, schema.leads.status) : [];
+    // resolved businesses are counted separately ("status" = "__resolved") so they don't clog the progress figures
+    const counts = ids.length ? await db.select({
+      c: schema.leads.campaignId,
+      status: sql<string>`case when ${schema.leads.resolvedAt} is not null then '__resolved' else ${schema.leads.status} end`,
+      n: sql<number>`count(*)::int`,
+      starred: sql<number>`count(*) filter (where ${schema.leads.starred} and ${schema.leads.resolvedAt} is null)::int`,
+    }).from(schema.leads).where(inArray(schema.leads.campaignId, ids)).groupBy(sql`1, 2`) : [];
     const due = ids.length ? (await db.execute<{ c: number; n: number }>(sql`
       select l.campaign_id as c, count(*)::int as n from leads l
       where l.campaign_id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) and l.status in ('letter1','reminder1','final')
+        and l.resolved_at is null
         and (select max(issue_date) from notices n where n.lead_id = l.id and not n.voided) <= now()::date - 7
       group by l.campaign_id`)).rows : [];
     const unseenIds = await unseenLeadIds(me);
@@ -32,7 +38,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     const sum = (id: number, keys: string[]) => counts.filter((r) => r.c === id && keys.includes(r.status)).reduce((a, r) => a + r.n, 0);
     const cards = camps.map((c) => ({
       id: c.id, name: c.name, beat: beats.find((b) => b.id === c.beatId)?.name ?? "", sourceFile: c.sourceFile, createdAt: c.createdAt.toISOString(),
-      total: sum(c.id, counts.filter((r) => r.c === c.id).map((r) => r.status)),
+      total: sum(c.id, counts.filter((r) => r.c === c.id && r.status !== "__resolved").map((r) => r.status)),
+      resolved: sum(c.id, ["__resolved"]),
+      starred: counts.filter((r) => r.c === c.id).reduce((a, r) => a + Number(r.starred), 0),
       worked: sum(c.id, ["contacted", "info_collected"]),
       letters: sum(c.id, ["letter1", "reminder1", "final"]),
       showcause: sum(c.id, ["showcause", "escalate"]),
@@ -55,6 +63,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     id: schema.leads.id, name: schema.leads.name, address: schema.leads.address, location: schema.leads.location, area: schema.leads.area,
     phones: schema.leads.phones, status: schema.leads.status, nextFollowUp: schema.leads.nextFollowUp, campaignId: schema.leads.campaignId,
     contactPerson: schema.leads.contactPerson, eobiNo: schema.leads.eobiNo, rowIndex: schema.leads.rowIndex,
+    starred: schema.leads.starred, resolved: sql<boolean>`${schema.leads.resolvedAt} is not null`,
   }).from(schema.leads).where(where) : [];
   const ids = rows.map((r) => r.id);
   const ns = ids.length ? await db.select({ leadId: schema.notices.leadId, type: schema.notices.type, refNo: schema.notices.refNo, issueDate: schema.notices.issueDate, voided: schema.notices.voided })

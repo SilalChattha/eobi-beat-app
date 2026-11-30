@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Me } from "./session";
 import { canSeeBeat } from "./session";
@@ -117,14 +117,15 @@ export async function campaignsFor(me: Me) {
 
 export async function todayData(me: Me) {
   const today = todayPK();
-  if (!me.beatIds.length) return { today, campaigns: [], due: [], unseen: 0, unseenSummary: [], mentions: [], noticeDue: 0 };
-  const beatFilter = inArray(leads.beatId, me.beatIds);
+  if (!me.beatIds.length) return { today, campaigns: [], due: [], starred: [], unseen: 0, unseenSummary: [], mentions: [], noticeDue: 0 };
+  const beatFilter = and(inArray(leads.beatId, me.beatIds), isNull(leads.resolvedAt));
   const camps = await campaignsFor(me);
   const counts = await db.select({ campaignId: leads.campaignId, status: leads.status, n: sql<number>`count(*)::int` })
     .from(leads).where(beatFilter).groupBy(leads.campaignId, leads.status);
   const due = await db.select().from(leads)
     .where(and(beatFilter, sql`${leads.nextFollowUp} is not null and ${leads.nextFollowUp} <= ${today}`))
     .orderBy(asc(leads.nextFollowUp)).limit(25);
+  const starred = await db.select().from(leads).where(and(beatFilter, eq(leads.starred, true))).orderBy(desc(leads.updatedAt)).limit(12);
   const unseenIds = await unseenLeadIds(me);
   const unseenSummary = unseenIds.length ? await db.select({ userId: changes.userId, name: users.name, n: sql<number>`count(distinct ${changes.leadId})::int` })
     .from(changes).innerJoin(users, eq(users.id, changes.userId))
@@ -137,7 +138,7 @@ export async function todayData(me: Me) {
   const noticeDueRows = await db.execute<{ n: number }>(sql`
     select count(*)::int as n from leads l
     where l.beat_id in (${sql.join(me.beatIds.map((b) => sql`${b}`), sql`, `)})
-      and l.status in ('letter1','reminder1','final')
+      and l.status in ('letter1','reminder1','final') and l.resolved_at is null
       and (select max(issue_date) from notices n where n.lead_id = l.id and not n.voided) <= ${today}::date - 7`);
   return {
     today,
@@ -147,7 +148,7 @@ export async function todayData(me: Me) {
       const total = Object.values(byStatus).reduce((a, b) => a + b, 0);
       return { id: c.id, name: c.name, total, byStatus };
     }),
-    due, unseen: unseenIds.length, unseenSummary, mentions: myMentions, noticeDue: Number(noticeDueRows.rows[0]?.n ?? 0),
+    due, starred, unseen: unseenIds.length, unseenSummary, mentions: myMentions, noticeDue: Number(noticeDueRows.rows[0]?.n ?? 0),
   };
 }
 
@@ -197,4 +198,29 @@ export async function officesForLeads(leadIds: number[]) {
     .innerJoin(schema.offices, eq(schema.offices.id, schema.beats.officeId))
     .where(inArray(leads.id, leadIds));
   return rows.map((r) => r.office);
+}
+
+export type FlagOp = "star" | "unstar" | "resolve" | "reopen";
+
+/** Star / resolve one or many leads. Each change is recorded in the lead's history. */
+export async function setFlags(me: Me, leadIds: number[], op: FlagOp, note = "") {
+  if (!leadIds.length) return 0;
+  const rows = (await db.select().from(leads).where(inArray(leads.id, leadIds))).filter((l) => canSeeBeat(me, l.beatId));
+  let n = 0;
+  for (const l of rows) {
+    if (op === "star" || op === "unstar") {
+      const v = op === "star";
+      if (l.starred === v) continue;
+      await db.update(leads).set({ starred: v, updatedAt: new Date(), updatedBy: me.id }).where(eq(leads.id, l.id));
+      await db.insert(changes).values({ leadId: l.id, userId: me.id, field: "starred", oldValue: l.starred ? "Yes" : "No", newValue: v ? "Yes" : "No" });
+    } else {
+      const resolve = op === "resolve";
+      if (!!l.resolvedAt === resolve) continue;
+      await db.update(leads).set({ resolvedAt: resolve ? new Date() : null, resolvedBy: resolve ? me.id : null, updatedAt: new Date(), updatedBy: me.id }).where(eq(leads.id, l.id));
+      await db.insert(changes).values({ leadId: l.id, userId: me.id, field: "resolved", oldValue: resolve ? "No" : "Yes", newValue: resolve ? "Yes" : "No" });
+      await db.insert(activities).values({ leadId: l.id, userId: me.id, kind: resolve ? "resolved" : "reopened", outcome: resolve ? "Marked resolved" : "Reopened", note: note.trim() });
+    }
+    n++;
+  }
+  return n;
 }

@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 
 export type CampaignCard = {
   id: number; name: string; beat: string; total: number; worked: number; letters: number; showcause: number; registered: number;
-  due: number; unseen: number; sourceFile: string | null; createdAt: string;
+  due: number; unseen: number; sourceFile: string | null; createdAt: string; resolved: number; starred: number;
 };
 
 const SEG = [
@@ -55,10 +55,12 @@ export function CampaignsHome({ campaigns, totalLeads }: { campaigns: CampaignCa
                   <div key={l as string}><div className="text-[15px] font-semibold">{n}</div><div className="text-[10px] font-medium uppercase tracking-wide text-muted">{l}</div></div>
                 ))}
               </div>
-              {c.due || c.unseen ? (
+              {c.due || c.unseen || c.starred || c.resolved ? (
                 <div className="flex flex-wrap gap-1.5">
+                  {c.starred ? <span className="flex items-center gap-1 rounded-md bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-bold text-[#92400E]"><Icon name="star" size={11} strokeWidth={2.6} />{c.starred} starred</span> : null}
                   {c.due ? <span className="rounded-md bg-[#FFF1D6] px-2 py-0.5 text-[11px] font-bold text-[#7A4300]">{c.due} letter{c.due === 1 ? "" : "s"} due</span> : null}
                   {c.unseen ? <span className="rounded-md bg-[#E3F3F1] px-2 py-0.5 text-[11px] font-bold text-[#0B4F4A]">{c.unseen} new from team</span> : null}
+                  {c.resolved ? <span className="rounded-md bg-[#F1F3F0] px-2 py-0.5 text-[11px] font-semibold text-muted">{c.resolved} resolved</span> : null}
                 </div>
               ) : null}
             </Link>

@@ -53,6 +53,23 @@ export default async function Today() {
       <span className="text-[13px] font-semibold text-[#8A4B00]">Review</span>
     </Link>
   ) : null;
+  const starredCard = d.starred.length ? (
+    <div className="card overflow-hidden">
+      <div className="flex items-center justify-between px-4 pb-1 pt-3">
+        <span className="flex items-center gap-1.5 text-[14px] font-semibold"><Icon name="star" size={16} strokeWidth={2.4} className="fill-[#F59E0B] text-[#D97706]" />Starred</span>
+        <Link href="/leads?filter=starred" className="text-[12px] font-semibold text-brand">See all</Link>
+      </div>
+      {d.starred.map((l) => (
+        <Link key={l.id} href={`/leads/${l.id}`} className="flex items-center gap-3 border-t border-[#F1F3F0] px-4 py-2.5 first-of-type:border-t-0 hover:bg-[#FAFBF9]">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] font-semibold">{l.name}</span>
+            <span className="block truncate text-[12px] text-muted">{[l.location, l.area].filter(Boolean).join(" · ") || l.address}</span>
+          </span>
+          <StatusPill status={l.status} />
+        </Link>
+      ))}
+    </div>
+  ) : null;
   const progressCard = (c: (typeof d.campaigns)[number], big: boolean) => (
     <Link key={c.id} href={`/leads?c=${c.id}`} className={big ? "flex flex-col gap-2.5 rounded-[20px] bg-brand p-4 text-white lg:p-6" : "card flex flex-col gap-2 p-4"}>
       <div className={`flex items-baseline justify-between text-[13px] ${big ? "text-[#CDE5D7]" : "text-muted"}`}><span className={`truncate font-medium ${big ? "" : "text-ink"}`}>{c.name}</span><span className="shrink-0 pl-2">{c.total} leads</span></div>
@@ -138,14 +155,15 @@ export default async function Today() {
               );
             })}
           </div>
-          <div className="lg:hidden">{letterCard}</div>
+          <div className="flex flex-col gap-3 lg:hidden">{letterCard}{starredCard}</div>
         </div>
 
         <aside className="hidden flex-col gap-3 lg:sticky lg:top-4 lg:flex">
           {sinceCard}
           {mentionCards}
           {letterCard}
-          {!sinceCard && !d.mentions.length && !letterCard ? <p className="card p-4 text-[13px] text-muted">No team updates or letters due right now.</p> : null}
+          {starredCard}
+          {!sinceCard && !d.mentions.length && !letterCard && !starredCard ? <p className="card p-4 text-[13px] text-muted">No team updates or letters due right now.</p> : null}
           <div className="card flex flex-col gap-1 p-4">
             <span className="label">Quick actions</span>
             <Link href="/leads?filter=due" className="flex h-10 items-center gap-2.5 rounded-lg px-1 text-[14px] font-medium hover:bg-paper"><Icon name="doc" size={18} className="text-brand" />Generate letters</Link>

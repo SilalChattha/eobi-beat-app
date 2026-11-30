@@ -56,6 +56,8 @@ A mobile-first PWA for EOBI Beat Officers. It tracks unregistered employers, log
 | Lead file: details, letter chain, quick log, history, notes and @mentions | `/leads/[id]` |
 | Bulk notices: next letter worked out per business, per-business change, shared serial ref nos. | `/notices/new` |
 | Print-ready PDF (one A4 page per letter) and dispatch register (.xlsx) | `/api/notices/[batch]/pdf`, `/register` |
+| Star employers of interest (Today section + ★ Starred filter); mark resolved to hide from Today, counts and letters due (Resolved filter, Reopen) | lead page, bulk bar |
+| Rename a list: pencil next to its name | `/leads?c=…` |
 | Batches: reprint or cancel (cancelling puts each business back to its earlier status) | `/notices` |
 | Signature: photo → shadows and paper removed, signatory line, PIN; default area officer for the footer (any team member) | `/settings` |
 | Export a list back to Excel in its original columns, plus app columns | Leads → ⤓ |
@@ -77,7 +79,7 @@ A mobile-first PWA for EOBI Beat Officers. It tracks unregistered employers, log
 
 ## 5. Database updates
 
-When a new version needs extra columns, run `npm run db:migrate`. If you created the tables by pasting SQL into Neon instead, paste the new file from `drizzle/` instead (e.g. `drizzle/0001_area_officer_footer.sql`).
+When a new version needs extra columns, run `npm run db:migrate`. If you created the tables by pasting SQL into Neon instead, paste the new file from `drizzle/` instead (e.g. `drizzle/0001_area_officer_footer.sql`, `drizzle/0002_star_and_resolve.sql`).
 
 ## 6. Not built yet (next steps)
 

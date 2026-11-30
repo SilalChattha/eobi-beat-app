@@ -20,7 +20,7 @@ export async function planBatch(me: Me, leadIds: number[], overrides: Record<num
   const ls = await db.select().from(leads).where(inArray(leads.id, leadIds));
   const ns = await db.select().from(notices).where(inArray(notices.leadId, leadIds));
   return ls.filter((l) => canSeeBeat(me, l.beatId)).map((l) => {
-    const auto = nextLetter(ns.filter((n) => n.leadId === l.id), l.status);
+    const auto = l.resolvedAt ? { type: null, reason: "Resolved" } : nextLetter(ns.filter((n) => n.leadId === l.id), l.status);
     const o = overrides[l.id];
     if (o === "skip") return { leadId: l.id, name: l.name, location: l.location, status: l.status, type: null, reason: "Skipped by you" };
     if (o) return { leadId: l.id, name: l.name, location: l.location, status: l.status, type: o };

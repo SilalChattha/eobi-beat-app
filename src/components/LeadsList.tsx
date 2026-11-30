@@ -3,6 +3,8 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Icon } from "./Icon";
 import { StatusPill } from "./ui";
+import { CampaignTitle } from "./CampaignTitle";
+import { BulkFlags } from "./BulkFlags";
 import { nextLetter, type NoticeLite } from "@/lib/letters";
 import { letterOf } from "@/lib/constants";
 import { daysBetween, niceDate } from "@/lib/dates";
@@ -14,10 +16,12 @@ const COLS_SEL = "lg:grid-cols-[24px_minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.
 type Row = {
   id: number; name: string; address: string; location: string; area: string; phones: string; status: string;
   nextFollowUp: string | null; campaignId: number | null; contactPerson: string; eobiNo: string; rowIndex: number;
+  starred: boolean; resolved: boolean;
 };
 
 const FILTERS: { key: string; label: string }[] = [
   { key: "all", label: "All" },
+  { key: "starred", label: "★ Starred" },
   { key: "due", label: "Letter due" },
   { key: "unseen", label: "New from team" },
   { key: "followup", label: "Follow-up due" },
@@ -26,6 +30,7 @@ const FILTERS: { key: string; label: string }[] = [
   { key: "showcause", label: "Show cause" },
   { key: "needs_verification", label: "Verify" },
   { key: "registered", label: "Registered" },
+  { key: "resolved", label: "Resolved" },
 ];
 
 export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initialQ, initialFilter, today }: {
@@ -46,10 +51,10 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
 
   const enriched = useMemo(() => leads.map((l) => {
     const ns = byLead.get(l.id) ?? [];
-    const nx = nextLetter(ns, l.status);
+    const nx = l.resolved ? { type: null } : nextLetter(ns, l.status);
     const last = ns.filter((n) => !n.voided).sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0];
     // "due" = a letter went out a week or more ago and nothing has followed it
-    const letterDue = !!nx.type && !!last && daysBetween(last.issueDate, today) >= 7;
+    const letterDue = !l.resolved && !!nx.type && !!last && daysBetween(last.issueDate, today) >= 7;
     return { ...l, next: nx.type, refs: ns.map((n) => n.refNo).join(" "), letterDue, unseen: unseenSet.has(l.id) };
   }), [leads, byLead, unseenSet, today]);
 
@@ -62,7 +67,11 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         const hit = hay.includes(term) || (digits.length >= 3 && (l.phones.replace(/\D/g, "").includes(digits) || l.refs.split(" ").includes(digits)));
         if (!hit) return false;
       }
+      // resolved businesses only appear under the Resolved filter (or when searched for)
+      if (filter === "resolved") return l.resolved;
+      if (l.resolved && !term) return false;
       switch (filter) {
+        case "starred": return l.starred;
         case "due": return l.letterDue;
         case "unseen": return l.unseen;
         case "followup": return !!l.nextFollowUp && l.nextFollowUp <= today;
@@ -107,9 +116,13 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
     <div>
       <div className="sticky top-0 z-20 flex flex-col gap-3 bg-paper px-5 pb-3 pt-4 lg:px-0">
         <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <Link href="/leads" className="flex items-center gap-1 text-[13px] font-semibold text-brand"><Icon name="back" size={16} />Lists</Link>
-            <h1 className="font-display truncate text-2xl font-semibold lg:text-[28px]">{campaignId ? campaigns.find((c) => c.id === campaignId)?.name ?? "List" : initialQ ? "Search results" : TITLES[initialFilter] ?? "All businesses"}</h1>
+            {campaignId && campaigns.find((c) => c.id === campaignId) ? (
+              <CampaignTitle key={campaignId} id={campaignId} name={campaigns.find((c) => c.id === campaignId)!.name} />
+            ) : (
+              <h1 className="font-display truncate text-2xl font-semibold lg:text-[28px]">{initialQ ? "Search results" : TITLES[initialFilter] ?? "All businesses"}</h1>
+            )}
           </div>
           <div className="flex gap-2">
             {campaignId ? <a href={`/api/export?campaignId=${campaignId}`} className="btn btn-ghost h-10 px-3 text-[13px]" aria-label="Export to Excel"><Icon name="download" size={18} /></a> : null}
@@ -122,7 +135,8 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         </label>
         <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 lg:mx-0 lg:flex-wrap lg:px-0">
           {FILTERS.map((f) => {
-            const count = f.key === "due" ? enriched.filter((l) => l.letterDue).length : f.key === "unseen" ? unseen.length : null;
+            const count = f.key === "due" ? enriched.filter((l) => l.letterDue).length : f.key === "unseen" ? unseen.length
+              : f.key === "starred" ? enriched.filter((l) => l.starred && !l.resolved).length : f.key === "resolved" ? enriched.filter((l) => l.resolved).length : null;
             return (
               <button key={f.key} onClick={() => setFilter(f.key)} className={`chip ${filter === f.key ? "chip-on" : ""}`}>
                 {f.label}{count ? ` · ${count}` : ""}
@@ -159,6 +173,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
                 <span className="min-w-0 flex-1 lg:flex-none">
                   <span className="flex items-center gap-1.5">
                     {l.unseen ? <span className="h-2 w-2 shrink-0 rounded-full bg-[#0F766E]" title="New activity from your team" /> : null}
+                    {l.starred ? <Icon name="star" size={14} strokeWidth={2.4} className="shrink-0 fill-[#F59E0B] text-[#D97706]" /> : null}
                     <span className="truncate text-[15px] font-semibold lg:text-[14px]">{l.name}</span>
                   </span>
                   <span className="block truncate text-[12px] text-muted">{l.address || l.area}</span>
@@ -169,7 +184,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
                   {l.phones ? <span className="block truncate text-[12px] text-muted">{l.phones}</span> : null}
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1 lg:items-start">
-                  <StatusPill status={l.status} />
+                  {l.resolved ? <span className="inline-flex items-center gap-1 rounded-md bg-[#F1F3F0] px-2 py-0.5 text-[11px] font-semibold text-muted"><Icon name="resolve" size={12} />Resolved</span> : <StatusPill status={l.status} />}
                   {l.next ? <span className="text-[11px] text-muted lg:hidden">Next: <b className="font-semibold text-ink">{letterOf(l.next).short}</b></span> : null}
                 </span>
                 <span className="hidden text-[13px] lg:block">{l.next ? letterOf(l.next).short : <span className="text-muted">—</span>}{l.letterDue ? <span className="ml-1.5 rounded bg-[#FFF1D6] px-1.5 py-px text-[10px] font-bold text-[#7A4300]">DUE</span> : null}</span>
@@ -197,12 +212,10 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
           <div className="mx-auto flex max-w-xl flex-col gap-2 lg:max-w-6xl lg:flex-row lg:items-center lg:gap-4 lg:px-6">
             <span className="text-[12px] text-muted lg:flex-1 lg:text-[13px]"><b className="text-ink">{sel.size} selected</b> · {Object.entries(tally).map(([k, v]) => `${v} × ${k}`).join("  ·  ")}</span>
             <div className="flex gap-2">
-              <button className="btn btn-ghost" onClick={() => setSel(new Set())}>Clear</button>
+              <BulkFlags ids={[...sel]} resolvedView={filter === "resolved"} allStarred={picked.every((p) => p.starred)} onDone={() => setSel(new Set())} />
               {picked.some((p) => p.next) ? (
                 <Link href={`/notices/new?ids=${[...sel].join(",")}`} className="btn btn-primary flex-1"><Icon name="doc" />Generate {picked.filter((p) => p.next).length} notice{picked.filter((p) => p.next).length === 1 ? "" : "s"}</Link>
-              ) : (
-                <span className="btn flex-1 cursor-default bg-[#E4E8E3] text-[14px] text-muted">No letter due for the selected</span>
-              )}
+              ) : null}
             </div>
           </div>
         </div>

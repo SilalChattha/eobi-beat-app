@@ -283,3 +283,30 @@ export async function voidBatch(batchId: number) {
   }
   revalidatePath("/notices");
 }
+
+/* ---------------- lists (campaigns) ---------------- */
+
+export async function renameCampaign(campaignId: number, name: string): Promise<FormState> {
+  const me = await requireMe();
+  const clean = name.trim();
+  if (clean.length < 2) return { error: "Name must be at least 2 characters." };
+  if (clean.length > 80) return { error: "Keep the name under 80 characters." };
+  const [camp] = await db.select().from(campaigns).where(eq(campaigns.id, campaignId));
+  if (!camp || !canSeeBeat(me, camp.beatId)) return { error: "List not found." };
+  await db.update(campaigns).set({ name: clean }).where(eq(campaigns.id, campaignId));
+  revalidatePath("/leads");
+  revalidatePath("/");
+  return { ok: clean };
+}
+
+/* ---------------- star / resolve ---------------- */
+
+export async function flagLeadsAction(leadIds: number[], op: "star" | "unstar" | "resolve" | "reopen", note = "") {
+  const me = await requireMe();
+  const { setFlags } = await import("@/lib/server");
+  const n = await setFlags(me, leadIds, op, note);
+  revalidatePath("/");
+  revalidatePath("/leads");
+  for (const id of leadIds.slice(0, 20)) revalidatePath(`/leads/${id}`);
+  return { changed: n };
+}
