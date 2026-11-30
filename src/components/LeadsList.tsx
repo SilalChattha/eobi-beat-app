@@ -1,0 +1,178 @@
+"use client";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Icon } from "./Icon";
+import { StatusPill } from "./ui";
+import { nextLetter, type NoticeLite } from "@/lib/letters";
+import { letterOf } from "@/lib/constants";
+import { daysBetween } from "@/lib/dates";
+
+type Row = {
+  id: number; name: string; address: string; location: string; area: string; phones: string; status: string;
+  nextFollowUp: string | null; campaignId: number | null; contactPerson: string; eobiNo: string; rowIndex: number;
+};
+
+const FILTERS: { key: string; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "due", label: "Letter due" },
+  { key: "unseen", label: "New from team" },
+  { key: "followup", label: "Follow-up due" },
+  { key: "not_visited", label: "Not visited" },
+  { key: "letters", label: "Letters" },
+  { key: "showcause", label: "Show cause" },
+  { key: "needs_verification", label: "Verify" },
+  { key: "registered", label: "Registered" },
+];
+
+export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initialQ, initialFilter, today }: {
+  leads: Row[]; notices: (NoticeLite & { leadId: number })[]; unseen: number[]; campaigns: { id: number; name: string }[];
+  campaignId: number | null; initialQ: string; initialFilter: string; today: string;
+}) {
+  const router = useRouter();
+  const [q, setQ] = useState(initialQ);
+  const [filter, setFilter] = useState(initialFilter);
+  const [selecting, setSelecting] = useState(initialFilter === "due");
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [limit, setLimit] = useState(250);
+
+  const byLead = useMemo(() => {
+    const m = new Map<number, NoticeLite[]>();
+    notices.forEach((n) => { if (!m.has(n.leadId)) m.set(n.leadId, []); m.get(n.leadId)!.push(n); });
+    return m;
+  }, [notices]);
+  const unseenSet = useMemo(() => new Set(unseen), [unseen]);
+
+  const enriched = useMemo(() => leads.map((l) => {
+    const ns = byLead.get(l.id) ?? [];
+    const nx = nextLetter(ns, l.status);
+    const last = ns.filter((n) => !n.voided).sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0];
+    const letterDue = !!nx.type && (!last || daysBetween(last.issueDate, today) >= 7);
+    return { ...l, next: nx.type, refs: ns.map((n) => n.refNo).join(" "), letterDue, unseen: unseenSet.has(l.id) };
+  }), [leads, byLead, unseenSet, today]);
+
+  const shown = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    const digits = term.replace(/\D/g, "");
+    return enriched.filter((l) => {
+      if (term) {
+        const hay = `${l.name} ${l.address} ${l.location} ${l.area} ${l.contactPerson} ${l.eobiNo}`.toLowerCase();
+        const hit = hay.includes(term) || (digits.length >= 3 && (l.phones.replace(/\D/g, "").includes(digits) || l.refs.split(" ").includes(digits)));
+        if (!hit) return false;
+      }
+      switch (filter) {
+        case "due": return l.letterDue;
+        case "unseen": return l.unseen;
+        case "followup": return !!l.nextFollowUp && l.nextFollowUp <= today;
+        case "letters": return ["letter1", "reminder1", "final"].includes(l.status);
+        case "registered": return ["registered", "reg_in_progress"].includes(l.status);
+        case "all": return true;
+        default: return l.status === filter;
+      }
+    }).sort((a, b) => a.location.localeCompare(b.location) || a.rowIndex - b.rowIndex || a.name.localeCompare(b.name));
+  }, [enriched, q, filter, today]);
+
+  const groups = useMemo(() => {
+    const g = new Map<string, typeof shown>();
+    shown.slice(0, limit).forEach((l) => {
+      const k = l.location || l.area || "Other";
+      if (!g.has(k)) g.set(k, []);
+      g.get(k)!.push(l);
+    });
+    return [...g.entries()];
+  }, [shown, limit]);
+
+  const toggle = (id: number) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const selectGroup = (rows: typeof shown) => setSel((s) => { const n = new Set(s); rows.filter((r) => r.next).forEach((r) => n.add(r.id)); return n; });
+  const picked = enriched.filter((l) => sel.has(l.id));
+  const tally: Record<string, number> = {};
+  picked.forEach((p) => { const k = p.next ? letterOf(p.next).label : "Nothing due"; tally[k] = (tally[k] ?? 0) + 1; });
+
+  return (
+    <div>
+      <div className="sticky top-0 z-20 flex flex-col gap-3 bg-paper px-5 pb-3 pt-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl font-semibold">Leads</h1>
+            <label className="flex items-center gap-1 text-[13px] font-semibold text-brand">
+              <span className="sr-only">List</span>
+              <select value={campaignId ?? "all"} onChange={(e) => router.push(`/leads?c=${e.target.value}`)} className="max-w-[220px] bg-transparent outline-none">
+                <option value="all">All lists · {campaignId ? "" : leads.length}</option>
+                {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="flex gap-2">
+            {campaignId ? <a href={`/api/export?campaignId=${campaignId}`} className="btn btn-ghost h-10 px-3 text-[13px]" aria-label="Export to Excel"><Icon name="download" size={18} /></a> : null}
+            <button onClick={() => { setSelecting(!selecting); setSel(new Set()); }} className="btn btn-ghost h-10 px-3.5 text-[14px]">{selecting ? "Done" : "Select"}</button>
+          </div>
+        </div>
+        <label className="flex h-11 items-center gap-2.5 rounded-[14px] border border-edge bg-white px-3.5">
+          <Icon name="search" size={18} className="text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, phone, building or ref no." className="flex-1 bg-transparent text-[15px] outline-none" />
+          {q ? <button onClick={() => setQ("")} aria-label="Clear search"><Icon name="x" size={16} /></button> : null}
+        </label>
+        <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">
+          {FILTERS.map((f) => {
+            const count = f.key === "due" ? enriched.filter((l) => l.letterDue).length : f.key === "unseen" ? unseen.length : null;
+            return (
+              <button key={f.key} onClick={() => setFilter(f.key)} className={`chip ${filter === f.key ? "chip-on" : ""}`}>
+                {f.label}{count ? ` · ${count}` : ""}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="text-[12px] text-muted px-5 pb-1">{shown.length} shown</div>
+      {groups.map(([name, rows]) => (
+        <section key={name}>
+          <div className="flex items-center justify-between border-t border-line bg-[#EDF0EB] px-5 py-2">
+            <span className="truncate text-[12px] font-bold uppercase tracking-wide text-soft">{name} · {rows.length}</span>
+            {selecting ? <button onClick={() => selectGroup(rows)} className="text-[13px] font-semibold text-brand">Select all</button> : null}
+          </div>
+          {rows.map((l) => {
+            const on = sel.has(l.id);
+            const inner = (
+              <>
+                {selecting ? (
+                  on ? <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] bg-brand text-white"><Icon name="check" size={14} strokeWidth={3} /></span>
+                     : <span className={`h-6 w-6 shrink-0 rounded-[7px] border-2 ${l.next ? "border-[#B8C0B9]" : "border-dashed border-[#CDD3CC]"}`} />
+                ) : null}
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    {l.unseen ? <span className="h-2 w-2 shrink-0 rounded-full bg-[#0F766E]" title="New activity from your team" /> : null}
+                    <span className="truncate text-[15px] font-semibold">{l.name}</span>
+                  </span>
+                  <span className="block truncate text-[12px] text-muted">{l.address || l.area}</span>
+                </span>
+                <span className="flex shrink-0 flex-col items-end gap-1">
+                  <StatusPill status={l.status} />
+                  {l.next ? <span className="text-[11px] text-muted">Next: <b className="font-semibold text-ink">{letterOf(l.next).short}</b></span> : null}
+                </span>
+              </>
+            );
+            const cls = `flex w-full items-center gap-3 border-b border-line px-5 py-3 text-left ${on ? "bg-brand-wash" : "bg-white"}`;
+            return selecting
+              ? <button key={l.id} className={cls} onClick={() => toggle(l.id)}>{inner}</button>
+              : <Link key={l.id} href={`/leads/${l.id}`} className={cls}>{inner}</Link>;
+          })}
+        </section>
+      ))}
+      {shown.length > limit ? <div className="p-4 text-center"><button className="btn btn-ghost" onClick={() => setLimit(limit + 250)}>Show more ({shown.length - limit})</button></div> : null}
+      {shown.length === 0 ? <p className="p-8 text-center text-[14px] text-muted">No businesses match.</p> : null}
+
+      {selecting && sel.size > 0 ? (
+        <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white px-4 pt-3">
+          <div className="mx-auto flex max-w-xl flex-col gap-2">
+            <span className="text-[12px] text-muted">{Object.entries(tally).map(([k, v]) => `${v} × ${k}`).join("  ·  ")}</span>
+            <div className="flex gap-2">
+              <button className="btn btn-ghost" onClick={() => setSel(new Set())}>Clear</button>
+              <Link href={`/notices/new?ids=${[...sel].join(",")}`} className="btn btn-primary flex-1"><Icon name="doc" />Generate {picked.filter((p) => p.next).length} notices</Link>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

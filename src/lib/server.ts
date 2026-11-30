@@ -1,0 +1,167 @@
+import "server-only";
+import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import type { Me } from "./session";
+import { canSeeBeat } from "./session";
+import { todayPK } from "./dates";
+
+const { leads, changes, activities, leadViews, presence, mentions, users, beatMembers, notices, campaigns } = schema;
+
+export const EDITABLE = ["name", "address", "location", "area", "category", "contactPerson", "phones", "insuredPersons", "eobiNo", "status", "nextFollowUp", "followUpNote"] as const;
+export type Editable = (typeof EDITABLE)[number];
+export type LeadPatch = Partial<Record<Editable, string | number | null>> & { extra?: Record<string, string> };
+
+export async function loadLeadFor(me: Me, leadId: number) {
+  const [lead] = await db.select().from(leads).where(eq(leads.id, leadId));
+  if (!lead || !canSeeBeat(me, lead.beatId)) throw new Error("Lead not found");
+  return lead;
+}
+
+const norm = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+
+/** Apply a patch, recording one `changes` row per field that actually changed. */
+export async function applyPatch(me: Me, leadId: number, patch: LeadPatch) {
+  const lead = await loadLeadFor(me, leadId);
+  const set: Record<string, unknown> = {};
+  const rows: (typeof changes.$inferInsert)[] = [];
+  for (const k of EDITABLE) {
+    if (!(k in patch)) continue;
+    let v = patch[k];
+    if (k === "insuredPersons") v = v === "" || v === null || v === undefined ? null : Number(v);
+    if (k === "nextFollowUp") v = v ? String(v) : null;
+    if (norm(lead[k]) === norm(v)) continue;
+    set[k] = v;
+    rows.push({ leadId, userId: me.id, field: k, oldValue: norm(lead[k]) || null, newValue: norm(v) || null });
+  }
+  if (patch.extra) {
+    const merged = { ...lead.extra };
+    for (const [k, v] of Object.entries(patch.extra)) {
+      if (norm(merged[k]) === norm(v)) continue;
+      rows.push({ leadId, userId: me.id, field: `extra.${k}`, oldValue: norm(merged[k]) || null, newValue: norm(v) || null });
+      merged[k] = v;
+    }
+    set.extra = merged;
+  }
+  if (!rows.length) return 0;
+  await db.update(leads).set({ ...set, updatedAt: new Date(), updatedBy: me.id }).where(eq(leads.id, leadId));
+  await db.insert(changes).values(rows);
+  return rows.length;
+}
+
+export type LogInput = {
+  leadId: number; kind: string; outcome?: string; note?: string;
+  followUp?: string | null; status?: string | null; clientId?: string; at?: string;
+};
+
+export async function logActivity(me: Me, input: LogInput) {
+  const lead = await loadLeadFor(me, input.leadId);
+  const inserted = await db.insert(activities).values({
+    leadId: lead.id, userId: me.id, kind: input.kind, outcome: input.outcome ?? "", note: input.note ?? "",
+    clientId: input.clientId ?? null, createdAt: input.at ? new Date(input.at) : new Date(),
+  }).onConflictDoNothing().returning({ id: activities.id });
+  if (!inserted.length) return { duplicate: true };
+  const patch: LeadPatch = {};
+  if (input.status && input.status !== lead.status) patch.status = input.status;
+  if (input.followUp !== undefined) patch.nextFollowUp = input.followUp;
+  if (Object.keys(patch).length) await applyPatch(me, lead.id, patch);
+  await db.update(leads).set({ updatedAt: new Date(), updatedBy: me.id }).where(eq(leads.id, lead.id));
+  // @mentions: match "@Firstname" against other members of the beat
+  if (input.note && input.note.includes("@")) {
+    const members = await db.select({ id: users.id, name: users.name }).from(users)
+      .innerJoin(beatMembers, eq(beatMembers.userId, users.id)).where(eq(beatMembers.beatId, lead.beatId));
+    const hits = members.filter((m) => m.id !== me.id && new RegExp(`@${m.name.split(" ")[0]}\\b`, "i").test(input.note!));
+    if (hits.length) await db.insert(mentions).values(hits.map((h) => ({ activityId: inserted[0].id, leadId: lead.id, userId: h.id, byUserId: me.id })));
+  }
+  return { id: inserted[0].id };
+}
+
+export async function markSeen(me: Me, leadId: number) {
+  await db.insert(leadViews).values({ userId: me.id, leadId, seenAt: new Date() })
+    .onConflictDoUpdate({ target: [leadViews.userId, leadViews.leadId], set: { seenAt: new Date() } });
+  await db.update(mentions).set({ readAt: new Date() }).where(and(eq(mentions.userId, me.id), eq(mentions.leadId, leadId)));
+}
+
+export async function heartbeat(me: Me, leadId: number | null) {
+  await db.insert(presence).values({ userId: me.id, leadId, at: new Date() })
+    .onConflictDoUpdate({ target: presence.userId, set: { leadId, at: new Date() } });
+}
+
+/** Lead ids (in my beats) where someone else changed or logged something since I last looked. */
+export async function unseenLeadIds(me: Me, beatIds = me.beatIds): Promise<number[]> {
+  if (!beatIds.length) return [];
+  const rows = await db.execute<{ id: number }>(sql`
+    select l.id from leads l
+    left join lead_views v on v.lead_id = l.id and v.user_id = ${me.id}
+    where l.beat_id in (${sql.join(beatIds.map((b) => sql`${b}`), sql`, `)})
+      and l.updated_at > coalesce(v.seen_at, '-infinity'::timestamptz)
+      and (exists (select 1 from changes c where c.lead_id = l.id and c.user_id <> ${me.id} and c.created_at > coalesce(v.seen_at, '-infinity'::timestamptz))
+        or exists (select 1 from activities a where a.lead_id = l.id and a.user_id <> ${me.id} and a.created_at > coalesce(v.seen_at, '-infinity'::timestamptz)))
+  `);
+  return rows.rows.map((r) => Number(r.id));
+}
+
+export async function myBeats(me: Me) {
+  if (!me.beatIds.length) return [];
+  return db.select().from(schema.beats).where(inArray(schema.beats.id, me.beatIds)).orderBy(asc(schema.beats.name));
+}
+
+export async function campaignsFor(me: Me) {
+  if (!me.beatIds.length) return [];
+  return db.select().from(campaigns).where(inArray(campaigns.beatId, me.beatIds)).orderBy(desc(campaigns.createdAt));
+}
+
+export async function todayData(me: Me) {
+  const today = todayPK();
+  if (!me.beatIds.length) return { today, campaigns: [], due: [], unseen: 0, unseenSummary: [], mentions: [], noticeDue: 0 };
+  const beatFilter = inArray(leads.beatId, me.beatIds);
+  const camps = await campaignsFor(me);
+  const counts = await db.select({ campaignId: leads.campaignId, status: leads.status, n: sql<number>`count(*)::int` })
+    .from(leads).where(beatFilter).groupBy(leads.campaignId, leads.status);
+  const due = await db.select().from(leads)
+    .where(and(beatFilter, sql`${leads.nextFollowUp} is not null and ${leads.nextFollowUp} <= ${today}`))
+    .orderBy(asc(leads.nextFollowUp)).limit(25);
+  const unseenIds = await unseenLeadIds(me);
+  const unseenSummary = unseenIds.length ? await db.select({ userId: changes.userId, name: users.name, n: sql<number>`count(distinct ${changes.leadId})::int` })
+    .from(changes).innerJoin(users, eq(users.id, changes.userId))
+    .where(and(inArray(changes.leadId, unseenIds), ne(changes.userId, me.id))).groupBy(changes.userId, users.name) : [];
+  const myMentions = await db.select({ id: mentions.id, leadId: mentions.leadId, leadName: leads.name, by: users.name, note: activities.note, at: mentions.createdAt })
+    .from(mentions).innerJoin(leads, eq(leads.id, mentions.leadId)).innerJoin(activities, eq(activities.id, mentions.activityId))
+    .leftJoin(users, eq(users.id, mentions.byUserId))
+    .where(and(eq(mentions.userId, me.id), sql`${mentions.readAt} is null`)).orderBy(desc(mentions.createdAt)).limit(10);
+  // letters due: leads with a letter sent ≥7 days ago and nothing since, plus contacted leads with no letter
+  const noticeDueRows = await db.execute<{ n: number }>(sql`
+    select count(*)::int as n from leads l
+    where l.beat_id in (${sql.join(me.beatIds.map((b) => sql`${b}`), sql`, `)})
+      and l.status in ('letter1','reminder1','final')
+      and (select max(issue_date) from notices n where n.lead_id = l.id and not n.voided) <= ${today}::date - 7`);
+  return {
+    today,
+    campaigns: camps.map((c) => {
+      const byStatus: Record<string, number> = {};
+      counts.filter((r) => r.campaignId === c.id).forEach((r) => { byStatus[r.status] = r.n; });
+      const total = Object.values(byStatus).reduce((a, b) => a + b, 0);
+      return { id: c.id, name: c.name, total, byStatus };
+    }),
+    due, unseen: unseenIds.length, unseenSummary, mentions: myMentions, noticeDue: Number(noticeDueRows.rows[0]?.n ?? 0),
+  };
+}
+
+export async function leadFile(me: Me, leadId: number) {
+  const lead = await loadLeadFor(me, leadId);
+  const [view] = await db.select().from(leadViews).where(and(eq(leadViews.userId, me.id), eq(leadViews.leadId, leadId)));
+  const seenAt = view?.seenAt ?? new Date(0);
+  const [acts, chs, ns, members, others, camp] = await Promise.all([
+    db.select({ a: activities, userName: users.name, userColor: users.color }).from(activities).leftJoin(users, eq(users.id, activities.userId))
+      .where(eq(activities.leadId, leadId)).orderBy(desc(activities.createdAt)).limit(100),
+    db.select({ c: changes, userName: users.name, userColor: users.color }).from(changes).leftJoin(users, eq(users.id, changes.userId))
+      .where(eq(changes.leadId, leadId)).orderBy(desc(changes.createdAt)).limit(200),
+    db.select().from(notices).where(eq(notices.leadId, leadId)).orderBy(asc(notices.issueDate)),
+    db.select({ id: users.id, name: users.name, color: users.color }).from(users).innerJoin(beatMembers, eq(beatMembers.userId, users.id)).where(eq(beatMembers.beatId, lead.beatId)),
+    db.select({ userId: presence.userId, name: users.name, color: users.color }).from(presence).innerJoin(users, eq(users.id, presence.userId))
+      .where(and(eq(presence.leadId, leadId), ne(presence.userId, me.id), gt(presence.at, new Date(Date.now() - 60_000)))),
+    lead.campaignId ? db.select().from(campaigns).where(eq(campaigns.id, lead.campaignId)) : Promise.resolve([]),
+  ]);
+  const unseenChanges = chs.filter((x) => x.c.userId !== me.id && x.c.createdAt > seenAt);
+  const unseenActs = acts.filter((x) => x.a.userId !== me.id && x.a.createdAt > seenAt);
+  return { lead, seenAt: seenAt.toISOString(), activities: acts, changes: chs, unseenChanges, unseenActs, notices: ns, members, others, campaign: camp[0] ?? null };
+}

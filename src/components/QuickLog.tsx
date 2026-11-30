@@ -1,0 +1,99 @@
+"use client";
+import { useState, useTransition } from "react";
+import { ACTIVITY_KINDS, OUTCOMES, OUTCOME_STATUS, statusOf } from "@/lib/constants";
+import { addDays } from "@/lib/dates";
+import { logActivityAction } from "@/app/actions";
+import { newClientId, queueLog } from "@/lib/outbox";
+
+const FOLLOWS = [
+  { label: "None", days: null },
+  { label: "Tomorrow", days: 1 },
+  { label: "3 days", days: 3 },
+  { label: "Next week", days: 7 },
+];
+
+/** The 5-second update: type, outcome, note, follow-up, suggested status. */
+export function QuickLog({ lead, today, initialKind, onClose }: { lead: { id: number; name: string; status: string }; today: string; initialKind: string; onClose: () => void }) {
+  const [kind, setKind] = useState(initialKind);
+  const [outcome, setOutcome] = useState("");
+  const [note, setNote] = useState("");
+  const [follow, setFollow] = useState<number | null | "pick">(3);
+  const [pickDate, setPickDate] = useState(addDays(today, 3));
+  const [applyStatus, setApplyStatus] = useState(true);
+  const [pending, start] = useTransition();
+  const [done, setDone] = useState("");
+
+  const suggested = OUTCOME_STATUS[outcome];
+  const showSuggest = suggested && suggested !== lead.status;
+  const title = kind === "call_out" ? "How did the call go?" : kind === "visit" ? "Log a visit" : "Log an update";
+
+  const save = () => start(async () => {
+    const followUp = follow === "pick" ? pickDate : follow === null ? null : addDays(today, follow);
+    const input = {
+      leadId: lead.id, kind, outcome, note: note.trim(), followUp,
+      status: showSuggest && applyStatus ? suggested : null, clientId: newClientId(), at: new Date().toISOString(),
+    };
+    if (!navigator.onLine) {
+      await queueLog(input);
+      setDone("Saved on this phone. It will sync when you're back online.");
+      setTimeout(onClose, 1200);
+      return;
+    }
+    try {
+      await logActivityAction(input);
+      onClose();
+    } catch {
+      await queueLog(input);
+      setDone("Network problem: saved on this phone and will sync later.");
+      setTimeout(onClose, 1400);
+    }
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label={title}>
+      <button className="absolute inset-0 bg-[rgba(15,26,20,0.38)]" aria-label="Close" onClick={onClose} />
+      <div className="sheet-enter safe-bottom relative flex max-h-[92dvh] w-full max-w-xl flex-col gap-3.5 overflow-y-auto rounded-t-3xl bg-white px-5 pt-2 shadow-[0_-8px_30px_rgba(0,0,0,0.12)]">
+        <span className="mx-auto h-[5px] w-10 rounded bg-[#D3D8D2]" />
+        <div>
+          <div className="font-display text-xl font-semibold">{title}</div>
+          <div className="text-[13px] text-muted">{lead.name}</div>
+        </div>
+        <div className="grid grid-cols-5 gap-1.5">
+          {ACTIVITY_KINDS.map((k) => (
+            <button key={k.key} onClick={() => setKind(k.key)} className={`h-10 rounded-[10px] border text-[12px] font-semibold ${kind === k.key ? "border-brand bg-brand text-white" : "border-edge bg-white text-soft"}`}>{k.label}</button>
+          ))}
+        </div>
+        <div className="flex flex-col gap-2">
+          <span className="label">Outcome</span>
+          <div className="flex flex-wrap gap-2">
+            {OUTCOMES.map((o) => (
+              <button key={o} onClick={() => setOutcome(outcome === o ? "" : o)} className={`chip h-8 text-[12px] ${outcome === o ? "chip-on" : ""}`}>{o}</button>
+            ))}
+          </div>
+        </div>
+        <label className="flex flex-col gap-1.5">
+          <span className="label">Note</span>
+          <textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Who you spoke to, staff count, what they promised… @mention a colleague" />
+        </label>
+        <div className="flex flex-col gap-2">
+          <span className="label">Follow up</span>
+          <div className="grid grid-cols-5 gap-1.5">
+            {FOLLOWS.map((f) => (
+              <button key={f.label} onClick={() => setFollow(f.days)} className={`h-10 rounded-[10px] border text-[12px] font-semibold ${follow === f.days ? "border-brand bg-brand text-white" : "border-edge bg-white text-soft"}`}>{f.label}</button>
+            ))}
+            <button onClick={() => setFollow("pick")} className={`h-10 rounded-[10px] border text-[12px] font-semibold ${follow === "pick" ? "border-brand bg-brand text-white" : "border-edge bg-white text-soft"}`}>Date</button>
+          </div>
+          {follow === "pick" ? <input type="date" className="input" value={pickDate} min={today} onChange={(e) => setPickDate(e.target.value)} /> : null}
+        </div>
+        {showSuggest ? (
+          <button onClick={() => setApplyStatus(!applyStatus)} className="flex items-center gap-2.5 rounded-xl border border-dashed border-[#9CC7AE] bg-brand-wash px-3 py-2.5 text-left">
+            <span className="flex-1 text-[13px]">Move status to <b className="font-semibold">{statusOf(suggested).label}</b></span>
+            <span className={`flex h-6 w-10 rounded-full p-0.5 ${applyStatus ? "justify-end bg-brand" : "justify-start bg-[#C9CFC8]"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
+          </button>
+        ) : null}
+        {done ? <p className="text-[13px] font-medium text-amber-800">{done}</p> : null}
+        <button className="btn btn-primary mb-2" disabled={pending || (!outcome && !note.trim())} onClick={save}>{pending ? "Saving…" : "Save update"}</button>
+      </div>
+    </div>
+  );
+}

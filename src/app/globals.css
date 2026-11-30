@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-display: "Space Grotesk", Inter, sans-serif;
+  --color-ink: #0f1a14;
+  --color-muted: #5b675f;
+  --color-soft: #36413a;
+  --color-paper: #f4f6f2;
+  --color-line: #e4e8e3;
+  --color-edge: #dde2dc;
+  --color-brand: #0e5a3c;
+  --color-brand-dark: #08402a;
+  --color-brand-tint: #ddeee4;
+  --color-brand-wash: #f1f8f3;
+}
+
+html, body { background: var(--color-paper); color: var(--color-ink); }
+body { font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; }
+.font-display { font-family: var(--font-display); letter-spacing: -0.02em; }
+.card { background: #fff; border: 1px solid var(--color-line); border-radius: 16px; }
+.label { font-size: 11px; font-weight: 700; color: var(--color-muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 18px; border-radius: 14px; font-weight: 600; font-size: 15px; transition: background .15s, transform .05s; }
+.btn:active { transform: scale(0.98); }
+.btn-primary { background: var(--color-brand); color: #fff; }
+.btn-primary:hover { background: var(--color-brand-dark); }
+.btn-primary:disabled { background: #9db3a7; }
+.btn-ghost { background: #fff; border: 1px solid var(--color-edge); color: var(--color-ink); }
+.input { width: 100%; height: 46px; border-radius: 12px; border: 1px solid var(--color-edge); background: #fff; padding: 0 14px; font-size: 15px; outline: none; }
+.input:focus, textarea.input:focus, select.input:focus { border-color: var(--color-brand); box-shadow: 0 0 0 3px #ddeee4; }
+textarea.input { height: auto; padding: 10px 14px; resize: vertical; }
+.chip { display: inline-flex; align-items: center; height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--color-edge); background: #fff; font-size: 13px; font-weight: 500; color: var(--color-soft); white-space: nowrap; }
+.chip-on { background: var(--color-brand); border-color: var(--color-brand); color: #fff; font-weight: 600; }
+.sheet-enter { animation: sheet .22s cubic-bezier(.2,.8,.2,1); }
+@keyframes sheet { from { transform: translateY(40px); opacity: 0 } to { transform: none; opacity: 1 } }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+.safe-bottom { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
