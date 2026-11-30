@@ -143,17 +143,33 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
   const byId = useMemo(() => new Map(enriched.map((l) => [l.id, l])), [enriched]);
   const rowsOf = (ids: number[]) => ids.map((id) => byId.get(id)!).filter(Boolean);
   // show a page at a time: cut the grouped list after `limit` rows
+  // closed groups/floors, remembered per grouping; everything opens while searching
+  const [closed, setClosedState] = useState<Set<string>>(new Set());
+  useEffect(() => { try { setClosedState(new Set(JSON.parse(localStorage.getItem("beat-closed") || "[]"))); } catch {} }, []);
+  const saveClosed = (n: Set<string>) => { setClosedState(n); try { localStorage.setItem("beat-closed", JSON.stringify([...n].slice(-500))); } catch {} };
+  const ck = (k: string) => `${groupBy}|${k}`;
+  const searching = q.trim().length > 0;
+  const isClosed = (k: string) => !searching && closed.has(ck(k));
+  const flip = (k: string) => { const n = new Set(closed); if (n.has(ck(k))) n.delete(ck(k)); else n.add(ck(k)); saveClosed(n); };
+  const anyOpen = groupList.some((g) => !isClosed(g.key));
+  const setAll = (close: boolean) => {
+    const n = new Set([...closed].filter((k) => !k.startsWith(`${groupBy}|`)));
+    if (close) groupList.forEach((g) => n.add(ck(g.key)));
+    saveClosed(n);
+  };
+
   const visible = useMemo(() => {
     let left = limit;
     const res: Group[] = [];
     for (const g of groupList) {
       if (left <= 0) break;
+      if (!searching && closed.has(`${groupBy}|${g.key}`)) { res.push(g); continue; } // a closed group takes no room on the page
       const ids = g.ids.slice(0, left);
       left -= ids.length;
       res.push({ ...g, ids, subs: g.subs.map((x) => ({ ...x, rows: x.rows.filter((id) => ids.includes(id)) })).filter((x) => x.rows.length) });
     }
     return res;
-  }, [groupList, limit]);
+  }, [groupList, limit, closed, searching, groupBy]);
 
   const toggle = (id: number) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allIn = (rows: { id: number }[]) => rows.length > 0 && rows.every((r) => sel.has(r.id));
@@ -257,6 +273,9 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
             <button key={k} role="radio" aria-checked={groupBy === k} onClick={() => setGroupBy(k)} className={`min-h-8 rounded-md px-3 text-[12px] font-semibold ${groupBy === k ? "bg-white text-ink shadow-sm" : "text-soft"}`}>{l}</button>
           ))}
         </div>
+        {groupBy !== "none" && groupList.length > 1 && !searching ? (
+          <button onClick={() => setAll(anyOpen)} className="ml-auto text-[12px] font-semibold text-brand">{anyOpen ? "Close all" : "Open all"}</button>
+        ) : null}
       </div>
       <div className="mx-5 mb-2 flex items-center gap-3 rounded-xl border border-line bg-white px-3 py-2 lg:mx-0" style={sel.size ? { borderColor: "#9CC7AE", background: "#F1F8F3" } : undefined}>
         <span className="flex-1 text-[13px] text-soft">{sel.size ? <><b className="text-ink">{sel.size}</b> selected{!allShownSelected ? ` of ${shown.length}` : ""}</> : <>{shown.length} shown</>}</span>
@@ -278,22 +297,28 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
           <section key={g.key}>
             {groupBy !== "none" ? (
               <div className="flex items-center justify-between gap-3 border-t border-line bg-[#EDF0EB] px-5 py-2 lg:border-t-0 lg:py-1.5">
-                <span className="min-w-0">
-                  <span className="block truncate text-[12px] font-bold uppercase tracking-wide text-soft lg:text-[11px]">{g.title} · {all.length}</span>
-                  {g.sub ? <span className="block truncate text-[11px] text-muted">{g.sub}</span> : null}
-                </span>
+                <button onClick={() => flip(g.key)} aria-expanded={!isClosed(g.key)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                  <Icon name="chevron" size={16} className={`shrink-0 text-soft transition-transform ${isClosed(g.key) ? "-rotate-90" : ""}`} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[12px] font-bold uppercase tracking-wide text-soft lg:text-[11px]">{g.title} · {all.length}</span>
+                    {g.sub ? <span className="block truncate text-[11px] text-muted">{g.sub}</span> : null}
+                  </span>
+                </button>
                 <button onClick={() => toggleMany(all)} className="shrink-0 text-[13px] font-semibold text-brand">{allIn(all) ? "Deselect" : "Select all"} {all.length}</button>
               </div>
             ) : null}
-            {g.subs.length ? g.subs.map((sub) => {
+            {groupBy !== "none" && isClosed(g.key) ? null : g.subs.length ? g.subs.map((sub) => {
               const subAll = rowsOf(groupList.find((x) => x.key === g.key)?.subs.find((x) => x.key === sub.key)?.rows ?? sub.rows);
               return (
                 <div key={sub.key}>
-                  <div className="flex items-center justify-between gap-3 border-b border-line bg-[#F7F8F6] py-1.5 pl-12 pr-5 lg:pl-14">
-                    <span className="truncate text-[12px] font-semibold text-soft">{sub.label} <span className="font-normal text-muted">· {subAll.length}</span></span>
+                  <div className="flex items-center justify-between gap-3 border-b border-line bg-[#F7F8F6] py-1.5 pl-9 pr-5 lg:pl-11">
+                    <button onClick={() => flip(`${g.key}/${sub.key}`)} aria-expanded={!isClosed(`${g.key}/${sub.key}`)} className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 text-left">
+                      <Icon name="chevron" size={14} className={`shrink-0 text-muted transition-transform ${isClosed(`${g.key}/${sub.key}`) ? "-rotate-90" : ""}`} />
+                      <span className="truncate text-[12px] font-semibold text-soft">{sub.label} <span className="font-normal text-muted">· {subAll.length}</span></span>
+                    </button>
                     <button onClick={() => toggleMany(subAll)} className="shrink-0 text-[12px] font-semibold text-brand">{allIn(subAll) ? "Deselect" : groupBy === "building" ? "Select floor" : "Select"}</button>
                   </div>
-                  {rowsOf(sub.rows).map(renderRow)}
+                  {isClosed(`${g.key}/${sub.key}`) ? null : rowsOf(sub.rows).map(renderRow)}
                 </div>
               );
             }) : rowsOf(g.ids).map(renderRow)}
