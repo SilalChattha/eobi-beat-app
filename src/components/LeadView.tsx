@@ -11,7 +11,7 @@ import { NoticeEditor } from "./NoticeEditor";
 import { markSeenAction, updateLeadAction, logActivityAction, flagLeadsAction } from "@/app/actions";
 import { ACTIVITY_KINDS, LETTERS, STATUSES, fieldLabel, statusOf, letterOf } from "@/lib/constants";
 import { chain, nextLetter } from "@/lib/letters";
-import { dmy, timeAgo } from "@/lib/dates";
+import { addDays, daysBetween, dmy, timeAgo } from "@/lib/dates";
 import { newClientId, queueLog } from "@/lib/outbox";
 import type { FieldDef } from "@/db/schema";
 
@@ -25,7 +25,6 @@ type Chg = { id: number; field: string; oldValue: string | null; newValue: strin
 type N = { id: number; type: string; refNo: string; issueDate: string; voided: boolean; batchId: number | null };
 
 const ACTION = "flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-1 rounded-[14px] px-0.5 py-2 text-center text-[11px] font-semibold leading-tight tracking-tight";
-const CHAIN_LABEL: Record<string, string> = { letter1: "1st Notice", reminder1: "2nd Notice", final: "3rd Notice", showcause: "Show Cause" };
 const firstPhone = (p: string) => p.split(/[,/;]/)[0].replace(/[^\d+]/g, "");
 const waNumber = (p: string) => { const d = firstPhone(p).replace(/\D/g, ""); return d.startsWith("0") ? "92" + d.slice(1) : d; };
 const kindLabel = (k: string) => ACTIVITY_KINDS.find((x) => x.key === k)?.label ?? ({ notice: "Letter", note: "Note", import: "Imported", resolved: "Resolved", reopened: "Reopened" } as Record<string, string>)[k] ?? k;
@@ -41,7 +40,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
   notices: N[]; activities: Act[]; changes: Chg[]; seenAt: string; members: { id: number; name: string; color: string }[];
   office: { name: string; refPrefix: string }; signoff: { name: string; cell: string }; waTemplate: string | null;
 }) {
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState<number | null>(null);
   const [letterEdit, setLetterEdit] = useState<string | null>(null);
   const issued = notices.filter((x) => !x.voided);
   const router = useRouter();
@@ -85,6 +84,14 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
 
   const ch = chain(notices);
   const nx = nextLetter(notices, lead.status);
+  // sent notices, newest first
+  const sentList = LETTERS.filter((L) => ch[L.key]).map((L) => {
+    const c = ch[L.key]!;
+    return { L, n: issued.find((x) => x.type === L.key && x.refNo === c.refNo && x.issueDate === c.issueDate) ?? issued.find((x) => x.type === L.key)! };
+  }).filter((x) => x.n).reverse();
+  // the next notice is due when the reply time of the latest one runs out
+  const latest = sentList[0];
+  const dueIn = nx.type && latest ? daysBetween(today, addDays(latest.n.issueDate, latest.L.replyDays)) : null;
 
   // Notes (comments) are kept apart from the activity log and the audit trail of field changes.
   const [tab, setTab] = useState<"notes" | "activity" | "changes">("notes");
@@ -173,35 +180,65 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lead.name} ${lead.address || lead.location} Lahore`)}`} target="_blank" rel="noreferrer" className={`${ACTION} border border-edge bg-white`}><Icon name="pin" size={18} className="text-brand" /><span className="max-w-full truncate">Map</span></a>
         </div>
 
-        {/* letter chain: 2×2 on phones, one row on wider screens */}
-        <div className="card p-3">
-          <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-4">
-            {LETTERS.map((L) => {
-              const n = ch[L.key];
-              return (
-                <button key={L.key} onClick={() => setLetterEdit(L.key)} aria-label={n ? `Edit ${L.label}` : `Record ${L.label} sent on paper`}
-                  className="flex min-w-0 flex-col gap-1 rounded-lg p-1 text-left hover:bg-paper">
-                  <span className="h-1 w-full rounded" style={{ background: n ? L.color : "#E4E8E3" }} />
-                  <span className="flex w-full items-center justify-between gap-1"><span className="truncate text-[11px] font-bold text-muted">{CHAIN_LABEL[L.key]}</span><Icon name="edit" size={12} className="shrink-0 text-muted" /></span>
-                  <span className="w-full truncate text-[13px] font-semibold">{n ? <>{n.refNo} <span className="font-normal text-muted">· {dmy(n.issueDate)}</span></> : <span className="text-muted">Not sent</span>}</span>
-                </button>
-              );
-            })}
-          </div>
-          {issued.length ? (
-            <button onClick={() => setSending(true)} className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#25D366]/40 bg-[#E9FBEF] px-3 text-[14px] font-semibold text-[#0B6B34]">
-              <Icon name="whatsapp" size={18} />Send {issued.length > 1 ? "a notice" : "notice"} on WhatsApp
-            </button>
-          ) : null}
-          {nx.type && !lead.resolvedAt ? (
-            <div className="mt-3 flex flex-col gap-2 border-t border-[#F1F3F0] pt-3 sm:flex-row sm:items-center">
-              <span className="min-w-0 flex-1 text-[13px]"><span className="text-muted">Next: </span><b className="font-semibold">{letterOf(nx.type).label}</b></span>
-              <div className="flex gap-2">
-                <a href={`/api/notices/preview?leadId=${lead.id}&type=${nx.type}`} target="_blank" className="btn btn-ghost min-h-11 flex-1 px-4 text-[14px] sm:flex-none">Preview</a>
-                <Link href={`/notices/new?ids=${lead.id}`} className="btn btn-primary min-h-11 flex-1 px-4 text-[14px] sm:flex-none">Issue</Link>
-              </div>
+        {/* notices: what's been sent (each with its own WhatsApp button), then the next one to issue */}
+        <div className="card flex flex-col gap-3 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[15px] font-semibold">Notices</span>
+            {/* progress through the four notices; tap one to record or correct it */}
+            <div className="flex items-center gap-1">
+              {LETTERS.map((L, i) => {
+                const n = ch[L.key];
+                return (
+                  <span key={L.key} className="flex items-center gap-1">
+                    {i ? <span className={`h-px w-2.5 ${n ? "bg-[#9BB8A6]" : "bg-[#DDE2DC]"}`} /> : null}
+                    <button onClick={() => setLetterEdit(L.key)} aria-label={n ? `Edit ${L.label}` : `Record ${L.label} sent on paper`} title={L.label}
+                      className={`flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-[11px] font-bold ${n ? "text-white" : "border border-[#D3D8D2] bg-white text-muted"}`}
+                      style={n ? { background: L.color } : undefined}>{L.key === "showcause" ? "SC" : i + 1}</button>
+                  </span>
+                );
+              })}
             </div>
-          ) : null}
+          </div>
+
+          {sentList.length ? (
+            <div className="flex flex-col gap-2">
+              <span className="label">Sent</span>
+              {sentList.map(({ L, n }, i) => (
+                <div key={n.id} className={`flex flex-col gap-2 rounded-xl border p-3 ${i === 0 ? "border-edge bg-white" : "border-line bg-paper"}`}>
+                  <div className="flex items-start gap-2.5">
+                    <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: L.color }} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] font-semibold">{L.label}</span>
+                      <span className="block text-[12px] text-muted">Ref {n.refNo} · {dmy(n.issueDate)}{n.batchId ? "" : " · recorded"}</span>
+                    </span>
+                    <button onClick={() => setLetterEdit(L.key)} aria-label={`Edit ${L.label}`} className="btn btn-ghost min-h-9 w-9 shrink-0 p-0"><Icon name="edit" size={15} /></button>
+                  </div>
+                  <div className="flex gap-2">
+                    <a href={`/api/notices/letter/${n.id}`} target="_blank" rel="noreferrer" className="btn btn-ghost min-h-10 flex-1 gap-1.5 px-3 text-[13px]"><Icon name="doc" size={16} />View PDF</a>
+                    <button onClick={() => setSending(n.id)} className="btn min-h-10 flex-[1.4] gap-1.5 border border-[#25D366]/40 bg-[#E9FBEF] px-3 text-[13px] text-[#0B6B34]"><Icon name="whatsapp" size={16} />Send on WhatsApp</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : <p className="text-[13px] text-muted">No notices sent yet.</p>}
+
+          {nx.type && !lead.resolvedAt ? (
+            <div className="flex flex-col gap-2.5 rounded-xl border border-dashed border-[#9BB8A6] bg-brand-wash p-3">
+              <div className="flex items-start justify-between gap-2">
+                <span className="min-w-0">
+                  <span className="label">Next to issue</span>
+                  <span className="block text-[15px] font-semibold">{letterOf(nx.type).label}</span>
+                </span>
+                {dueIn !== null ? <span className={`shrink-0 rounded-md px-2 py-0.5 text-[12px] font-semibold ${dueIn <= 0 ? "bg-[#FFF1D6] text-[#7A4300]" : "bg-white text-soft"}`}>{dueIn <= 0 ? "Due now" : `Due in ${dueIn} day${dueIn === 1 ? "" : "s"}`}</span> : null}
+              </div>
+              <p className="text-[12px] leading-snug text-soft">Not issued yet. Issuing gives it the next ref no. and today's date{issued.length ? ", cites the earlier notices," : ""} and then you can send it on WhatsApp.</p>
+              <div className="flex gap-2">
+                <a href={`/api/notices/preview?leadId=${lead.id}&type=${nx.type}`} target="_blank" className="btn btn-ghost min-h-11 flex-1 px-3 text-[14px]">Preview</a>
+                <Link href={`/notices/new?ids=${lead.id}`} className="btn btn-primary min-h-11 flex-[1.4] px-3 text-[14px]">Issue {letterOf(nx.type).label}</Link>
+              </div>
+              <button onClick={() => setLetterEdit(nx.type!)} className="self-start text-[12px] font-semibold text-muted underline">Already sent it on paper? Record it</button>
+            </div>
+          ) : nx.reason && !lead.resolvedAt ? <p className="rounded-xl bg-paper px-3 py-2 text-[13px] text-soft">{nx.reason}</p> : null}
         </div>
 
         {lead.resolvedAt ? (
@@ -328,7 +365,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
         <NoticeEditor leadId={lead.id} type={letterEdit} notice={(() => { const n = issued.filter((x) => x.type === letterEdit).sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0]; return n ? { id: n.id, type: n.type, refNo: n.refNo, issueDate: n.issueDate } : null; })()}
           today={today} refPrefix={office.refPrefix} onClose={(changed) => { setLetterEdit(null); if (changed) router.refresh(); }} />
       ) : null}
-      {sending ? <SendWhatsApp lead={{ id: lead.id, name: lead.name, phones: lead.phones }} notices={issued} office={office} signoff={signoff} template={waTemplate} onClose={() => { setSending(false); router.refresh(); }} /> : null}
+      {sending ? <SendWhatsApp lead={{ id: lead.id, name: lead.name, phones: lead.phones }} notices={issued.filter((x) => x.id === sending)} office={office} signoff={signoff} template={waTemplate} onClose={() => { setSending(null); router.refresh(); }} /> : null}
       {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons }} today={today} initialKind={logOpen.kind} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
     </div>
   );
