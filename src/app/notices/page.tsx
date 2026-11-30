@@ -14,9 +14,9 @@ export default async function Notices() {
   const me = await requireMe();
   const batches = me.beatIds.length ? await db.select({
     b: schema.noticeBatches, by: schema.users.name,
-    n: sql<number>`(select count(*)::int from notices where batch_id = ${schema.noticeBatches.id})`,
-    first: sql<string>`(select min(ref_no) from notices where batch_id = ${schema.noticeBatches.id})`,
-    last: sql<string>`(select max(ref_no) from notices where batch_id = ${schema.noticeBatches.id})`,
+    n: sql<number>`(select count(*)::int from notices where batch_id = "notice_batches"."id")`,
+    first: sql<string>`(select min(ref_no) from notices where batch_id = "notice_batches"."id")`,
+    last: sql<string>`(select max(ref_no) from notices where batch_id = "notice_batches"."id")`,
   }).from(schema.noticeBatches).innerJoin(schema.users, eq(schema.users.id, schema.noticeBatches.createdBy))
     .where(inArray(schema.noticeBatches.beatId, me.beatIds)).orderBy(desc(schema.noticeBatches.createdAt)).limit(50) : [];
   return (

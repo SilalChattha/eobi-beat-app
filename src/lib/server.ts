@@ -49,14 +49,17 @@ export async function applyPatch(me: Me, leadId: number, patch: LeadPatch) {
 }
 
 export type LogInput = {
-  leadId: number; kind: string; outcome?: string; note?: string;
+  leadId: number; kind: string; outcome?: string; note?: string; categories?: string[];
   followUp?: string | null; status?: string | null; clientId?: string; at?: string;
 };
 
 export async function logActivity(me: Me, input: LogInput) {
   const lead = await loadLeadFor(me, input.leadId);
   const inserted = await db.insert(activities).values({
-    leadId: lead.id, userId: me.id, kind: input.kind, outcome: input.outcome ?? "", note: input.note ?? "",
+    leadId: lead.id, userId: me.id, kind: input.kind, note: input.note ?? "",
+    // categories are kept as a list (meta) and as readable text (outcome) for exports and older screens
+    outcome: input.categories?.length ? input.categories.join(" · ") : input.outcome ?? "",
+    meta: input.categories?.length ? { categories: input.categories.slice(0, 20).map((c) => String(c).slice(0, 60)) } : {},
     clientId: input.clientId ?? null, createdAt: input.at ? new Date(input.at) : new Date(),
   }).onConflictDoNothing().returning({ id: activities.id });
   if (!inserted.length) return { duplicate: true };

@@ -28,7 +28,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       fieldDefs={f.campaign?.fieldDefs ?? []}
       campaignName={f.campaign?.name ?? ""}
       notices={f.notices.map((n) => ({ id: n.id, type: n.type, refNo: n.refNo, issueDate: n.issueDate, voided: n.voided, batchId: n.batchId }))}
-      activities={f.activities.map((x) => ({ id: x.a.id, kind: x.a.kind, outcome: x.a.outcome, note: x.a.note, userId: x.a.userId, userName: x.userName ?? "Someone", userColor: x.userColor ?? "#5B675F", at: iso(x.a.createdAt) }))}
+      activities={f.activities.map((x) => ({ id: x.a.id, kind: x.a.kind, outcome: x.a.outcome, note: x.a.note, categories: Array.isArray(x.a.meta?.categories) ? (x.a.meta.categories as string[]) : [], userId: x.a.userId, userName: x.userName ?? "Someone", userColor: x.userColor ?? "#5B675F", at: iso(x.a.createdAt) }))}
       changes={f.changes.map((x) => ({ id: x.c.id, field: x.c.field, oldValue: x.c.oldValue, newValue: x.c.newValue, userId: x.c.userId, userName: x.userName ?? "Someone", userColor: x.userColor ?? "#5B675F", at: iso(x.c.createdAt) }))}
       seenAt={f.seenAt}
       members={f.members}

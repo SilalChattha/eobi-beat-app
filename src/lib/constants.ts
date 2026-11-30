@@ -38,16 +38,33 @@ export const ACTIVITY_KINDS = [
   { key: "info", label: "Info" },
 ] as const;
 
-export const OUTCOMES = ["Spoke to owner", "Spoke to manager", "Not available", "Will register", "Asked for time", "Refused", "Closed / not found", "Wrong number"];
+/** Log categories, in groups. Several can be picked for one call or visit. */
+export const CATEGORY_GROUPS = [
+  { key: "contact", label: "Contact", items: ["Spoke to owner", "Spoke to manager", "Spoke to staff", "Not available", "No answer", "Wrong number"] },
+  { key: "outcome", label: "Outcome", items: ["Will register", "Asked for time", "Documents requested", "Documents received", "Refused", "Closed / not found", "Below 5 employees"] },
+  { key: "next", label: "Next step", items: ["Plan B", "Visit again", "Send letter", "Escalate to RH"] },
+] as const;
+export const CATEGORIES: string[] = CATEGORY_GROUPS.flatMap((g) => [...g.items]);
 
-/** Outcome → suggested status. */
-export const OUTCOME_STATUS: Record<string, StatusKey> = {
-  "Spoke to owner": "contacted",
-  "Spoke to manager": "contacted",
-  "Will register": "reg_in_progress",
-  Refused: "escalate",
-  "Closed / not found": "not_applicable",
-};
+/** Category → suggested status. When several are picked, the first match in this order wins. */
+export const CATEGORY_STATUS: [string, StatusKey][] = [
+  ["Will register", "reg_in_progress"],
+  ["Documents received", "reg_in_progress"],
+  ["Refused", "escalate"],
+  ["Escalate to RH", "escalate"],
+  ["Closed / not found", "not_applicable"],
+  ["Below 5 employees", "not_applicable"],
+  ["Documents requested", "info_collected"],
+  ["Spoke to owner", "contacted"],
+  ["Spoke to manager", "contacted"],
+  ["Spoke to staff", "contacted"],
+];
+export function suggestStatus(categories: string[]): StatusKey | undefined {
+  return CATEGORY_STATUS.find(([c]) => categories.includes(c))?.[1];
+}
+
+/** Older single-outcome logs, kept for reading history. */
+export const OUTCOME_STATUS: Record<string, StatusKey> = Object.fromEntries(CATEGORY_STATUS);
 
 export const LEAD_FIELDS = [
   { key: "name", label: "Name" },

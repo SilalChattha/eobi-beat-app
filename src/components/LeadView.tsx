@@ -18,7 +18,7 @@ type Lead = {
   insuredPersons: number | null; eobiNo: string; status: string; nextFollowUp: string | null; followUpNote: string; extra: Record<string, string>;
   starred: boolean; resolvedAt: string | null; resolvedBy: string | null;
 };
-type Act = { id: number; kind: string; outcome: string; note: string; userId: number | null; userName: string; userColor: string; at: string };
+type Act = { id: number; kind: string; outcome: string; note: string; categories: string[]; userId: number | null; userName: string; userColor: string; at: string };
 type Chg = { id: number; field: string; oldValue: string | null; newValue: string | null; userId: number | null; userName: string; userColor: string; at: string };
 type N = { id: number; type: string; refNo: string; issueDate: string; voided: boolean; batchId: number | null };
 
@@ -265,10 +265,15 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px]">
                     <b className="font-semibold">{h.userId === me.id ? "You" : h.userName.split(" ")[0]}</b>
-                    {h.t === "a" ? <> · {kindLabel(h.a.kind)}{h.a.outcome ? ` · ${h.a.outcome}` : ""}</> : <> changed <b className="font-semibold">{fieldLabel(h.c.field.replace(/^extra\./, ""))}</b></>}
+                    {h.t === "a" ? <> · {kindLabel(h.a.kind)}{h.a.outcome && !h.a.categories.length ? ` · ${h.a.outcome}` : ""}</> : <> changed <b className="font-semibold">{fieldLabel(h.c.field.replace(/^extra\./, ""))}</b></>}
                     <span className="text-muted"> · {timeAgo(h.at)}</span>
                     {isNew ? <span className="ml-1.5 rounded bg-[#0F766E] px-1.5 py-px text-[10px] font-bold text-white">NEW</span> : null}
                   </div>
+                  {h.t === "a" && h.a.categories.length ? (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {h.a.categories.map((c) => <span key={c} className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${c === "Plan B" ? "bg-[#EDE9FE] text-[#5B21B6]" : "bg-brand-tint text-brand"}`}>{c}</span>)}
+                    </div>
+                  ) : null}
                   {h.t === "a" && h.a.note ? <p className="mt-1 whitespace-pre-wrap rounded-[10px] border border-line bg-white px-2.5 py-2 text-[13px] text-soft">{highlightMentions(h.a.note)}</p> : null}
                   {h.t === "c" ? <p className="text-[12px] text-muted"><span className="line-through">{display(h.c.field, h.c.oldValue)}</span> → <span className="font-semibold text-ink">{display(h.c.field, h.c.newValue)}</span></p> : null}
                 </div>

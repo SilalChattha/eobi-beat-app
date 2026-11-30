@@ -16,12 +16,13 @@ const COLS_SEL = "lg:grid-cols-[24px_minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.
 type Row = {
   id: number; name: string; address: string; location: string; area: string; phones: string; status: string;
   nextFollowUp: string | null; campaignId: number | null; contactPerson: string; eobiNo: string; rowIndex: number;
-  starred: boolean; resolved: boolean;
+  starred: boolean; resolved: boolean; planB: boolean;
 };
 
 const FILTERS: { key: string; label: string }[] = [
   { key: "all", label: "All" },
   { key: "starred", label: "★ Starred" },
+  { key: "planb", label: "Plan B" },
   { key: "due", label: "Letter due" },
   { key: "unseen", label: "New from team" },
   { key: "followup", label: "Follow-up due" },
@@ -72,6 +73,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
       if (l.resolved && !term) return false;
       switch (filter) {
         case "starred": return l.starred;
+        case "planb": return l.planB;
         case "due": return l.letterDue;
         case "unseen": return l.unseen;
         case "followup": return !!l.nextFollowUp && l.nextFollowUp <= today;
@@ -136,7 +138,8 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 lg:mx-0 lg:flex-wrap lg:px-0">
           {FILTERS.map((f) => {
             const count = f.key === "due" ? enriched.filter((l) => l.letterDue).length : f.key === "unseen" ? unseen.length
-              : f.key === "starred" ? enriched.filter((l) => l.starred && !l.resolved).length : f.key === "resolved" ? enriched.filter((l) => l.resolved).length : null;
+              : f.key === "starred" ? enriched.filter((l) => l.starred && !l.resolved).length
+              : f.key === "planb" ? enriched.filter((l) => l.planB && !l.resolved).length : f.key === "resolved" ? enriched.filter((l) => l.resolved).length : null;
             return (
               <button key={f.key} onClick={() => setFilter(f.key)} className={`chip shrink-0 whitespace-nowrap ${filter === f.key ? "chip-on" : ""}`}>
                 {f.label}{count ? ` · ${count}` : ""}
@@ -174,6 +177,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
                   <span className="flex items-center gap-1.5">
                     {l.unseen ? <span className="h-2 w-2 shrink-0 rounded-full bg-[#0F766E]" title="New activity from your team" /> : null}
                     {l.starred ? <Icon name="star" size={14} strokeWidth={2.4} className="shrink-0 fill-[#F59E0B] text-[#D97706]" /> : null}
+                    {l.planB ? <span className="shrink-0 rounded bg-[#EDE9FE] px-1.5 py-px text-[10px] font-bold text-[#5B21B6]">PLAN B</span> : null}
                     <span className="truncate text-[15px] font-semibold lg:text-[14px]">{l.name}</span>
                   </span>
                   <span className="block truncate text-[12px] text-muted">{l.address || l.area}</span>
