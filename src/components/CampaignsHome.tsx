@@ -51,7 +51,7 @@ export function CampaignsHome({ campaigns, totalLeads }: { campaigns: CampaignCa
                 {notStarted > 0 ? <div style={{ flex: notStarted }} /> : null}
               </div>
               <div className="grid grid-cols-4 gap-1 text-center [&>div]:min-w-0">
-                {[["Not visited", notStarted], ["Letters", c.letters], ["Show cause", c.showcause], ["Registered", c.registered]].map(([l, n]) => (
+                {[["Not visited", notStarted], ["Letters", c.letters], ["Show Cause", c.showcause], ["Registered", c.registered]].map(([l, n]) => (
                   <div key={l as string}><div className="text-[15px] font-semibold">{n}</div><div className="text-[10px] font-medium uppercase leading-tight tracking-wide text-muted [overflow-wrap:anywhere]">{l}</div></div>
                 ))}
               </div>

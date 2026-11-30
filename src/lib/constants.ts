@@ -3,10 +3,10 @@ export const STATUSES = [
   { key: "contacted", label: "Contacted", bg: "#E3ECFA", fg: "#1D4ED8" },
   { key: "info_collected", label: "Info collected", bg: "#E0F2FE", fg: "#075985" },
   { key: "needs_verification", label: "Needs verification", bg: "#EDE7FA", fg: "#5B3BB5" },
-  { key: "letter1", label: "1st letter", bg: "#FFF1D6", fg: "#7A4300" },
-  { key: "reminder1", label: "1st reminder", bg: "#FDE6CC", fg: "#8F3A00" },
-  { key: "final", label: "Final reminder", bg: "#FCDCCB", fg: "#9A300D" },
-  { key: "showcause", label: "Show cause", bg: "#F9D6D3", fg: "#A01C1C" },
+  { key: "letter1", label: "1st Notice", bg: "#FFF1D6", fg: "#7A4300" },
+  { key: "reminder1", label: "2nd Notice", bg: "#FDE6CC", fg: "#8F3A00" },
+  { key: "final", label: "3rd Notice", bg: "#FCDCCB", fg: "#9A300D" },
+  { key: "showcause", label: "Show Cause", bg: "#F9D6D3", fg: "#A01C1C" },
   { key: "reg_in_progress", label: "Registration in progress", bg: "#DCF3E6", fg: "#0E5A3C" },
   { key: "registered", label: "Registered", bg: "#C9EBD7", fg: "#08402A" },
   { key: "defaulter", label: "Defaulter", bg: "#FDE2E2", fg: "#991B1B" },
@@ -18,10 +18,10 @@ export type StatusKey = (typeof STATUSES)[number]["key"];
 export const statusOf = (k: string) => STATUSES.find((s) => s.key === k) ?? STATUSES[0];
 
 export const LETTERS = [
-  { key: "letter1", label: "1st Letter for Registration", short: "Letter", color: "#E0A33A", replyDays: 7 },
-  { key: "reminder1", label: "First Reminder", short: "1st rem.", color: "#E07B2E", replyDays: 7 },
-  { key: "final", label: "Final Reminder", short: "Final", color: "#D65A2A", replyDays: 14 },
-  { key: "showcause", label: "Show Cause Notice", short: "Show cause", color: "#B42323", replyDays: 7 },
+  { key: "letter1", label: "1st Notice", short: "1st Notice", color: "#E0A33A", replyDays: 7 },
+  { key: "reminder1", label: "2nd Notice", short: "2nd Notice", color: "#E07B2E", replyDays: 7 },
+  { key: "final", label: "3rd Notice", short: "3rd Notice", color: "#D65A2A", replyDays: 14 },
+  { key: "showcause", label: "Show Cause", short: "Show Cause", color: "#B42323", replyDays: 7 },
 ] as const;
 export type LetterKey = (typeof LETTERS)[number]["key"];
 export const letterOf = (k: string) => LETTERS.find((l) => l.key === k)!;

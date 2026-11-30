@@ -25,7 +25,7 @@ type Chg = { id: number; field: string; oldValue: string | null; newValue: strin
 type N = { id: number; type: string; refNo: string; issueDate: string; voided: boolean; batchId: number | null };
 
 const ACTION = "flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-1 rounded-[14px] px-0.5 py-2 text-center text-[11px] font-semibold leading-tight tracking-tight";
-const CHAIN_LABEL: Record<string, string> = { letter1: "1st letter", reminder1: "1st reminder", final: "Final reminder", showcause: "Show cause" };
+const CHAIN_LABEL: Record<string, string> = { letter1: "1st Notice", reminder1: "2nd Notice", final: "3rd Notice", showcause: "Show Cause" };
 const firstPhone = (p: string) => p.split(/[,/;]/)[0].replace(/[^\d+]/g, "");
 const waNumber = (p: string) => { const d = firstPhone(p).replace(/\D/g, ""); return d.startsWith("0") ? "92" + d.slice(1) : d; };
 const kindLabel = (k: string) => ACTIVITY_KINDS.find((x) => x.key === k)?.label ?? ({ notice: "Letter", note: "Note", import: "Imported", resolved: "Resolved", reopened: "Reopened" } as Record<string, string>)[k] ?? k;

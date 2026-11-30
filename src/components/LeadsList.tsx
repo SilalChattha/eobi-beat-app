@@ -33,7 +33,7 @@ const FILTERS: { key: string; label: string }[] = [
   { key: "followup", label: "Follow-up due" },
   { key: "not_visited", label: "Not visited" },
   { key: "letters", label: "Letters" },
-  { key: "showcause", label: "Show cause" },
+  { key: "showcause", label: "Show Cause" },
   { key: "needs_verification", label: "Verify" },
   { key: "registered", label: "Registered" },
   { key: "resolved", label: "Resolved" },

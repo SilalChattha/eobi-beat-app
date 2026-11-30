@@ -22,7 +22,7 @@ export function chain(notices: NoticeLite[]): Partial<Record<LetterKey, NoticeLi
 export function nextLetter(notices: NoticeLite[], status: string): { type: LetterKey | null; reason?: string } {
   if (CLOSED_STATUSES.includes(status)) return { type: null, reason: statusOf(status).label };
   const c = chain(notices);
-  if (c.showcause) return { type: null, reason: `Show cause issued ${c.showcause.issueDate.split("-").reverse().join("/")}, reply awaited` };
+  if (c.showcause) return { type: null, reason: `Show Cause issued ${c.showcause.issueDate.split("-").reverse().join("/")}, reply awaited` };
   let highest = -1;
   LETTER_ORDER.forEach((k, i) => { if (c[k]) highest = i; });
   return { type: LETTER_ORDER[highest + 1] };

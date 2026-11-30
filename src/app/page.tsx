@@ -14,7 +14,7 @@ const SEGMENTS = [
   { label: "Not visited", keys: ["not_visited", "needs_verification"], color: "#3A7A5D" },
   { label: "Contacted", keys: ["contacted", "info_collected"], color: "#7FB3E8" },
   { label: "Letters", keys: ["letter1", "reminder1", "final"], color: "#F5C26B" },
-  { label: "Show cause", keys: ["showcause", "escalate"], color: "#F08A6E" },
+  { label: "Show Cause", keys: ["showcause", "escalate"], color: "#F08A6E" },
   { label: "Registered", keys: ["reg_in_progress", "registered"], color: "#8FE0B0" },
 ];
 

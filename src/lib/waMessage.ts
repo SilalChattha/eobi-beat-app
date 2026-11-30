@@ -2,7 +2,7 @@
 
 export const WA_FIELDS = [
   { key: "business", label: "Business name", sample: "360 DYNAMIC MEDIA (PVT) LTD" },
-  { key: "letter", label: "Letter", sample: "First Reminder" },
+  { key: "letter", label: "Letter", sample: "2nd Notice" },
   { key: "ref", label: "Ref. no.", sample: "EOBI/RO/LHRN/R&C/6990" },
   { key: "date", label: "Letter date", sample: "20/11/2026" },
   { key: "officer", label: "Contact officer", sample: "Waqas Muzaffar" },

@@ -24,7 +24,7 @@ function OfficeFields({ office }: { office?: Office }) {
       </div>
       <label className="flex flex-col gap-1"><span className="label">Ref. no. prefix</span><input className="input" name="refPrefix" defaultValue={office?.refPrefix ?? "EOBI/RO/"} required /></label>
       <div className="grid grid-cols-2 gap-2">
-        <label className="flex flex-col gap-1"><span className="label">Final reminder wording</span>
+        <label className="flex flex-col gap-1"><span className="label">3rd Notice wording</span>
           <select className="input" name="templateSet" defaultValue={office?.templateSet ?? "lahore"}><option value="lahore">Lahore</option><option value="karimabad">Karimabad (Karachi)</option></select>
         </label>
         <label className="flex flex-col gap-1"><span className="label">Default signatory</span><input className="input" name="signatoryDefault" defaultValue={office?.signatoryDefault ?? "REGIONAL HEAD"} required /></label>

@@ -10,7 +10,7 @@ import { addDays, dmy } from "@/lib/dates";
 
 const TINT: Record<string, string> = { letter1: "#FFF6E6", reminder1: "#FEF0E2", final: "#FDE9DF", showcause: "#FBE3E1" };
 const NOTE: Record<string, string> = {
-  letter1: "", reminder1: "Cites the 1st letter no. & date", final: "Cites earlier letters · 14-day deadline", showcause: "Cites all earlier letters · 1-week reply",
+  letter1: "", reminder1: "Cites the 1st Notice no. & date", final: "Cites earlier notices · 14-day deadline", showcause: "Cites all earlier notices · 1-week reply",
 };
 
 export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, officeName, me, team }: {
