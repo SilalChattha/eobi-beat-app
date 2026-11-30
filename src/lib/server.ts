@@ -100,9 +100,14 @@ export async function unseenLeadIds(me: Me, beatIds = me.beatIds): Promise<numbe
   return rows.rows.map((r) => Number(r.id));
 }
 
+/** My beats. With more than one region in the system, names carry the region code ("LHRN Beat D"). */
 export async function myBeats(me: Me) {
   if (!me.beatIds.length) return [];
-  return db.select().from(schema.beats).where(inArray(schema.beats.id, me.beatIds)).orderBy(asc(schema.beats.name));
+  const rows = await db.select({ b: schema.beats, code: schema.offices.code }).from(schema.beats)
+    .innerJoin(schema.offices, eq(schema.offices.id, schema.beats.officeId))
+    .where(inArray(schema.beats.id, me.beatIds)).orderBy(asc(schema.offices.code), asc(schema.beats.name));
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.offices);
+  return rows.map((r) => ({ ...r.b, name: n > 1 ? `${r.code} ${r.b.name}` : r.b.name }));
 }
 
 export async function campaignsFor(me: Me) {
@@ -179,4 +184,17 @@ export async function teamFor(me: Me) {
 /** Default area officer for my notices: what I set in Settings, else myself. */
 export function defaultFooter(me: Me) {
   return { name: me.footerName || me.name, cell: me.footerCell ?? me.phone ?? "" };
+}
+
+/**
+ * The regional office whose letterhead and dispatch serial a set of businesses uses:
+ * taken from each business's beat, so it doesn't matter which officer generates the letters.
+ */
+export async function officesForLeads(leadIds: number[]) {
+  if (!leadIds.length) return [];
+  const rows = await db.selectDistinct({ office: schema.offices }).from(leads)
+    .innerJoin(schema.beats, eq(schema.beats.id, leads.beatId))
+    .innerJoin(schema.offices, eq(schema.offices.id, schema.beats.officeId))
+    .where(inArray(leads.id, leadIds));
+  return rows.map((r) => r.office);
 }

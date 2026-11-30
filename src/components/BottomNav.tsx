@@ -60,9 +60,9 @@ export function Sidebar({ me }: { me: { name: string; email: string; color: stri
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-white px-3 py-5 lg:flex">
       <Link href="/" className="mb-6 flex items-center gap-2.5 px-2">
         <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand font-display text-base font-bold text-white">B</span>
-        <span className="leading-tight">
+        <span className="min-w-0 leading-tight">
           <span className="block font-display text-[16px] font-semibold">Beat App</span>
-          <span className="block text-[11px] text-muted">EOBI · {me.beats.join(", ") || "No beat"}</span>
+          <span className="block truncate text-[11px] text-muted">EOBI · {me.beats.length > 2 ? `${me.beats.length} beats` : me.beats.join(", ") || "No beat"}</span>
         </span>
       </Link>
       <Link href="/leads/new" className="btn btn-primary mb-5 h-10 text-[14px]"><Icon name="plus" size={18} />Add business</Link>

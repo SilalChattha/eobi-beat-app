@@ -6,7 +6,7 @@ import type { Me } from "./session";
 import { canSeeBeat } from "./session";
 import { LETTER_ORDER, type LetterKey, letterOf } from "./constants";
 import { citations, nextLetter, statusAfterLetter } from "./letters";
-import { applyPatch } from "./server";
+import { applyPatch, officesForLeads } from "./server";
 import { addDays } from "./dates";
 import type { LetterData } from "./pdf/letters";
 
@@ -41,7 +41,6 @@ export type BatchInput = {
 };
 
 export async function createBatch(me: Me, input: BatchInput) {
-  if (!me.officeId) throw new Error("Your account has no office. Ask the admin to set it.");
   if (input.sign) {
     if (!me.signatureDataUrl) throw new Error("Set up your signature first (Settings → My signature), or generate unsigned.");
     if (me.pinHash && !(input.pin && (await bcrypt.compare(input.pin, me.pinHash)))) throw new Error("PIN is wrong.");
@@ -50,20 +49,25 @@ export async function createBatch(me: Me, input: BatchInput) {
   if (!plan.length) throw new Error("None of the selected businesses is due a letter.");
   const n = plan.length;
 
+  // Letterhead and serial come from the businesses' region (via their beat).
+  const regions = await officesForLeads(plan.map((p) => p.leadId));
+  if (regions.length !== 1) throw new Error("These businesses are in different regions. Generate each region's letters as a separate batch.");
+  const officeId = regions[0].id;
+
   // Reserve n reference numbers atomically from the shared office serial,
   // so two officers generating at the same time never get the same number.
   let first: number;
   if (input.firstRef) {
     first = input.firstRef;
-    await db.execute(sql`update offices set next_ref = greatest(next_ref, ${first + n}) where id = ${me.officeId}`);
+    await db.execute(sql`update offices set next_ref = greatest(next_ref, ${first + n}) where id = ${officeId}`);
   } else {
-    const r = await db.execute<{ next_ref: number }>(sql`update offices set next_ref = next_ref + ${n} where id = ${me.officeId} returning next_ref`);
+    const r = await db.execute<{ next_ref: number }>(sql`update offices set next_ref = next_ref + ${n} where id = ${officeId} returning next_ref`);
     first = Number(r.rows[0].next_ref) - n;
   }
 
   const lead0 = await db.select({ beatId: leads.beatId }).from(leads).where(eq(leads.id, plan[0].leadId));
   const [batch] = await db.insert(noticeBatches).values({
-    officeId: me.officeId, beatId: lead0[0]?.beatId ?? null, createdBy: me.id, issueDate: input.issueDate,
+    officeId, beatId: lead0[0]?.beatId ?? null, createdBy: me.id, issueDate: input.issueDate,
     officerName: input.officerName, officerCell: input.officerCell, signedBy: input.sign ? me.id : null,
   }).returning();
 

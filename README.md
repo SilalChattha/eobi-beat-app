@@ -35,7 +35,9 @@ A mobile-first PWA for EOBI Beat Officers. It tracks unregistered employers, log
 
 ## 3. Get your team and data in
 
-- **Invite Waqas:** More → Admin → *Invite an officer*. This gives you a one-time link (valid 7 days) that you can send on WhatsApp. He sets his own password and joins the beat.
+- **Regions and beats:** More → Admin. Each region has its own letterhead, Final Reminder wording and dispatch serial; add beats under each region. Letters always use the region of the business's beat, whoever generates them.
+- **Officers:** in Admin, tap an officer to set their designation, mobile, home region, access (officer or admin) and which beats they work, in any region. Officers only see businesses in their beats.
+- **Invite Waqas:** More → Admin → *Invite an officer* (pick the region and beat). This gives you a one-time link (valid 7 days) that you can send on WhatsApp. He sets his own password and joins the beat.
 - **Import a list:** More → Import a list.
   - **Excel / CSV:** columns are matched automatically (Hospital Name → Name, IPs → Insured persons…). Columns that don't match a built-in field become new fields on each business, and the Status values are mapped for you to confirm.
   - **Tables from a doc** (like the Gulberg field-visit list): select the tables *including the headings*, copy, and paste. Headings like "Al Hafeez Heights (83)" become each business's building.

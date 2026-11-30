@@ -65,10 +65,11 @@ export async function acceptInvite(_: FormState, form: FormData): Promise<FormSt
   const [existing] = await db.select().from(users).where(eq(users.email, inv.email));
   if (existing) return { error: "An account with this email already exists. Sign in instead." };
   const [inviter] = await db.select().from(users).where(eq(users.id, inv.createdBy));
+  const [beat] = inv.beatId ? await db.select().from(beats).where(eq(beats.id, inv.beatId)) : [];
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(users);
   const [u] = await db.insert(users).values({
     name: inv.name, email: inv.email, phone: phone || null, passwordHash: await bcrypt.hash(password, 10), role: inv.role,
-    color: USER_COLORS[n % USER_COLORS.length], officeId: inviter?.officeId ?? null,
+    color: USER_COLORS[n % USER_COLORS.length], officeId: beat?.officeId ?? inviter?.officeId ?? null,
   }).returning();
   if (inv.beatId) await db.insert(beatMembers).values({ beatId: inv.beatId, userId: u.id }).onConflictDoNothing();
   await db.update(invites).set({ usedAt: new Date() }).where(eq(invites.token, token));
@@ -91,14 +92,51 @@ export async function createInvite(_: FormState, form: FormData): Promise<FormSt
   return { ok: token };
 }
 
+const officeSchema = z.object({
+  name: z.string().trim().min(2), code: z.string().trim().min(2).max(12), addressLines: z.string().trim().min(2), phone: z.string().trim().min(3),
+  refPrefix: z.string().trim().min(2), nextRef: z.coerce.number().int().min(1), templateSet: z.enum(["lahore", "karimabad"]),
+  signatoryDefault: z.string().trim().min(2),
+});
+
+/** Add a regional office (its own letterhead, letter wording and dispatch serial). */
+export async function createRegion(_: FormState, form: FormData): Promise<FormState> {
+  await requireAdmin();
+  const parsed = officeSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: "Fill in every field of the new region." };
+  await db.insert(offices).values({ ...parsed.data, code: parsed.data.code.toUpperCase() });
+  revalidatePath("/admin");
+  return { ok: "Region added." };
+}
+
+export async function updateOffice(_: FormState, form: FormData): Promise<FormState> {
+  await requireAdmin();
+  const id = Number(form.get("officeId"));
+  const parsed = officeSchema.safeParse(Object.fromEntries(form));
+  if (!id || !parsed.success) return { error: "Check the region's fields." };
+  await db.update(offices).set({ ...parsed.data, code: parsed.data.code.toUpperCase() }).where(eq(offices.id, id));
+  revalidatePath("/admin");
+  return { ok: "Saved." };
+}
+
 export async function createBeat(_: FormState, form: FormData): Promise<FormState> {
   const me = await requireAdmin();
   const name = String(form.get("name") || "").trim();
-  if (!name) return { error: "Name the beat." };
-  const [b] = await db.insert(beats).values({ officeId: me.officeId!, name }).returning();
-  await db.insert(beatMembers).values({ beatId: b.id, userId: me.id });
+  const officeId = Number(form.get("officeId"));
+  if (!name || !officeId) return { error: "Name the beat." };
+  const dupe = await db.select().from(beats).where(and(eq(beats.officeId, officeId), sql`lower(${beats.name}) = lower(${name})`));
+  if (dupe.length) return { error: "This region already has a beat with that name." };
+  const [b] = await db.insert(beats).values({ officeId, name }).returning();
+  await db.insert(beatMembers).values({ beatId: b.id, userId: me.id }).onConflictDoNothing();
   revalidatePath("/admin");
   return { ok: "Beat added." };
+}
+
+export async function renameBeat(beatId: number, name: string): Promise<FormState> {
+  await requireAdmin();
+  if (!name.trim()) return { error: "Name can't be empty." };
+  await db.update(beats).set({ name: name.trim() }).where(eq(beats.id, beatId));
+  revalidatePath("/admin");
+  return { ok: "Renamed." };
 }
 
 export async function setMembership(beatId: number, userId: number, member: boolean) {
@@ -108,16 +146,21 @@ export async function setMembership(beatId: number, userId: number, member: bool
   revalidatePath("/admin");
 }
 
-export async function updateOffice(_: FormState, form: FormData): Promise<FormState> {
+/** Edit an officer: name, designation, phone, home region, role and the beats they work. */
+export async function updateOfficer(input: {
+  userId: number; name: string; designation: string; phone: string; officeId: number | null; role: "admin" | "officer"; beatIds: number[];
+}): Promise<FormState> {
   const me = await requireAdmin();
-  const parsed = z.object({
-    name: z.string().min(2), addressLines: z.string().min(2), phone: z.string().min(3), refPrefix: z.string().min(2),
-    nextRef: z.coerce.number().int().min(1), templateSet: z.enum(["lahore", "karimabad"]), signatoryDefault: z.string().min(2),
-  }).safeParse(Object.fromEntries(form));
-  if (!parsed.success) return { error: "Check the office fields." };
-  await db.update(offices).set(parsed.data).where(eq(offices.id, me.officeId!));
+  if (input.name.trim().length < 2) return { error: "Enter the officer's name." };
+  if (input.userId === me.id && input.role !== "admin") return { error: "You can't remove your own admin access." };
+  await db.update(users).set({
+    name: input.name.trim(), designation: input.designation.trim() || "Beat Officer", phone: input.phone.trim() || null,
+    officeId: input.officeId, role: input.role,
+  }).where(eq(users.id, input.userId));
+  await db.delete(beatMembers).where(eq(beatMembers.userId, input.userId));
+  if (input.beatIds.length) await db.insert(beatMembers).values(input.beatIds.map((beatId) => ({ beatId, userId: input.userId }))).onConflictDoNothing();
   revalidatePath("/admin");
-  return { ok: "Office settings saved." };
+  return { ok: "Saved." };
 }
 
 /* ---------------- profile & signature ---------------- */

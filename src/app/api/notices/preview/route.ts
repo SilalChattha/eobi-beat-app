@@ -21,8 +21,9 @@ export async function GET(req: Request) {
   if (!LETTER_ORDER.includes(type)) return new Response("Bad type", { status: 400 });
   const [lead] = await db.select().from(schema.leads).where(eq(schema.leads.id, leadId));
   if (!lead || !canSeeBeat(me, lead.beatId)) return new Response("Not found", { status: 404 });
-  const [office] = me.officeId ? await db.select().from(schema.offices).where(eq(schema.offices.id, me.officeId)) : [];
-  if (!office) return new Response("No office set for your account", { status: 400 });
+  const [beat] = await db.select().from(schema.beats).where(eq(schema.beats.id, lead.beatId));
+  const [office] = beat ? await db.select().from(schema.offices).where(eq(schema.offices.id, beat.officeId)) : [];
+  if (!office) return new Response("This business's beat has no region", { status: 400 });
   const hist = await db.select().from(schema.notices).where(eq(schema.notices.leadId, leadId));
   const buf = await renderToBuffer(React.createElement(LettersDoc, {
     letters: [{
