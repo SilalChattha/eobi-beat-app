@@ -1,12 +1,28 @@
 "use client";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { logWhatsAppSend, noticeShareLink, saveWaMessage } from "@/app/actions";
+import { logWhatsAppSend, saveWaMessage } from "@/app/actions";
 import { DEFAULT_WA, fillWa, toTemplate, type WaValues } from "@/lib/waMessage";
 import Link from "next/link";
 import { letterOf } from "@/lib/constants";
 import { dmy } from "@/lib/dates";
 import { Icon } from "./Icon";
 import { useBackClose } from "./useBackClose";
+
+/** One numbered step of the send screen: highlighted when it's the current one, ticked when done. */
+function StepCard({ no, title, children, state }: { no: number; title: string; children: React.ReactNode; state: "now" | "done" | "later" }) {
+  return (
+    <div className={`flex flex-col gap-2.5 rounded-2xl border p-3.5 ${state === "now" ? "border-[#7FD69E] bg-[#F4FBF6] shadow-[0_0_0_3px_rgba(37,211,102,0.12)]" : state === "done" ? "border-line bg-white" : "border-line bg-white opacity-60"}`}>
+      <div className="flex items-center gap-2.5">
+        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-bold ${state === "done" ? "bg-[#25D366] text-white" : state === "now" ? "bg-[#0B6B34] text-white" : "bg-[#E4E8E3] text-muted"}`}>
+          {state === "done" ? <Icon name="check" size={15} strokeWidth={3} /> : no}
+        </span>
+        <span className="text-[15px] font-semibold">{title}</span>
+        {state === "done" ? <span className="ml-auto text-[12px] font-semibold text-[#0B6B34]">Done</span> : null}
+      </div>
+      {state === "done" ? null : children}
+    </div>
+  );
+}
 
 type N = { id: number; type: string; refNo: string; issueDate: string };
 
@@ -61,26 +77,11 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
     start(async () => { await saveWaMessage(t); setTpl(t); setKept("Saved. Future notices will start with this message."); });
   };
 
-  // The letter's secure link, made ahead so the tap opens WhatsApp at once.
-  const [link, setLink] = useState("");
-  const [linkErr, setLinkErr] = useState("");
-  useEffect(() => {
-    if (!n) return;
-    let stop = false;
-    setLink(""); setLinkErr("");
-    noticeShareLink(n.id).then((r) => { if (stop) return; if (r.path) setLink(`${window.location.origin}${r.path}`); else setLinkErr(r.error ?? "Couldn't make the link."); })
-      .catch(() => !stop && setLinkErr("Couldn't make the link. Check your connection."));
-    return () => { stop = true; };
-  }, [n?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const linkText = `${msg}\n\nView or download the letter:\n${link}`;
-  const chatUrl = num && link ? `https://wa.me/${num.wa}?text=${encodeURIComponent(linkText)}` : "";
-
-  // The PDF, loaded only if they choose to attach it (phones need it ready before the tap).
-  const [pdfMode, setPdfMode] = useState(false);
+  // The PDF, loaded ahead so the share menu can open straight from the tap (phones require that).
   const [file, setFile] = useState<File | null>(null);
   const [loadErr, setLoadErr] = useState("");
   useEffect(() => {
-    if (!n || !pdfMode) return;
+    if (!n) return;
     let stop = false;
     setFile(null); setLoadErr("");
     fetch(`/api/notices/letter/${n.id}`).then(async (r) => {
@@ -90,38 +91,29 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
       if (!stop) setFile(new File([blob], name, { type: "application/pdf" }));
     }).catch(() => !stop && setLoadErr("Couldn't prepare the PDF. Check your connection."));
     return () => { stop = true; };
-  }, [n?.id, pdfMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [n?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canShareFiles = typeof navigator !== "undefined" && !!file && !!navigator.canShare?.({ files: [file] });
-  const [sent, setSent] = useState<"" | "link" | "pdf">("");
+  // where they are: 1 = send the message, 2 = attach the PDF, 3 = done
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  useEffect(() => setStep(1), [noticeId, choice, other]);
   const [pending, start] = useTransition();
-  const log = (method: "pdf" | "link") => start(async () => { await logWhatsAppSend({ leadId: lead.id, noticeId, phone: phone.trim(), method, savePhone: choice === "other" && save }); });
+  const log = () => start(async () => { await logWhatsAppSend({ leadId: lead.id, noticeId, phone: phone.trim(), method: "pdf", savePhone: choice === "other" && save }); });
+  const chatUrl = num ? `https://wa.me/${num.wa}?text=${encodeURIComponent(msg)}` : "";
 
-  const sendPdf = async () => {
+  const attachPdf = async () => {
     if (!file) return;
-    try { navigator.clipboard?.writeText(msg).catch(() => {}); } catch { /* no clipboard */ }
     if (canShareFiles) {
-      try { await navigator.share({ files: [file], text: msg, title: file.name }); setSent("pdf"); log("pdf"); } catch { /* closed without sending */ }
+      try { await navigator.share({ files: [file], title: file.name }); setStep(3); log(); } catch { /* closed without sending */ }
     } else {
+      // computers: download it, then attach it in the open chat
       const a = document.createElement("a");
       a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-      if (num) window.open(`https://wa.me/${num.wa}?text=${encodeURIComponent(msg)}`, "_blank");
-      setSent("pdf"); log("pdf");
+      setStep(3); log();
     }
   };
 
-  const Steps = ({ items }: { items: React.ReactNode[] }) => (
-    <ol className="flex flex-col gap-1.5">
-      {items.map((t, i) => (
-        <li key={i} className="flex items-start gap-2.5 text-[13px] leading-snug text-soft">
-          <span className="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#DCF5E5] text-[11px] font-bold text-[#0B6B34]">{i + 1}</span>
-          <span className="min-w-0">{t}</span>
-        </li>
-      ))}
-    </ol>
-  );
   const who = <b className="font-semibold text-ink">{phone || "the number"}</b>;
-
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center lg:items-center" role="dialog" aria-modal="true" aria-label="Send notice on WhatsApp">
       <button className="absolute inset-0 bg-[rgba(15,26,20,0.38)]" aria-label="Close" onClick={onClose} />
@@ -135,16 +127,16 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
           <button onClick={onClose} aria-label="Close" className="btn btn-ghost min-h-10 w-10 shrink-0 p-0"><Icon name="x" size={18} /></button>
         </div>
 
-        {sent ? (
+        {step === 3 ? (
           <div className="flex flex-col items-center gap-3 rounded-2xl bg-[#EEF9F1] px-4 py-6 text-center">
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] text-white"><Icon name="check" size={26} strokeWidth={3} /></span>
-            <div className="text-[16px] font-semibold">{sent === "link" ? "WhatsApp is open" : "Shared"}</div>
+            <div className="text-[16px] font-semibold">Notice sent</div>
             <p className="max-w-xs text-[13px] leading-snug text-soft">
-              {sent === "link" ? <>In WhatsApp, press <b>Send ➤</b>. The message and the letter's link are already typed in.</> : <>If WhatsApp didn't show the chat, search for {who} there.</>}
+              {canShareFiles ? <>Message and PDF are on their way to {who}.</> : <>The PDF is downloaded. In the WhatsApp chat, attach it with <b>📎 → Document</b> and send.</>}
               {" "}It's recorded in this business's history.
             </p>
             <div className="flex flex-wrap justify-center gap-2">
-              {sent === "link" && chatUrl ? <a href={chatUrl} target="_blank" rel="noreferrer" className="btn btn-ghost min-h-10 text-[13px]">Open WhatsApp again</a> : null}
+              <button onClick={() => setStep(2)} className="btn btn-ghost min-h-10 text-[13px]">Attach the PDF again</button>
               <button onClick={onClose} className="btn btn-primary min-h-10 text-[13px]">Done</button>
             </div>
           </div>
@@ -152,7 +144,7 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
           <>
             {sorted.length > 1 ? (
               <div className="flex flex-col gap-1.5">
-                <span className="label">1 · Which letter</span>
+                <span className="label">Letter</span>
                 <div className="flex flex-col gap-1.5">
                   {sorted.map((x) => (
                     <button key={x.id} onClick={() => setNoticeId(x.id)} aria-pressed={x.id === noticeId}
@@ -167,7 +159,7 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
             ) : n ? <div className="rounded-xl bg-paper px-3 py-2.5 text-[14px]"><b className="font-semibold">{label}</b> <span className="text-muted">· Ref {n.refNo} · {dmy(n.issueDate)}</span></div> : null}
 
             <div className="flex flex-col gap-1.5">
-              <span className="label">{sorted.length > 1 ? "2 · " : ""}Send to</span>
+              <span className="label">Send to</span>
               <div className="flex flex-wrap gap-1.5">
                 {listed.map((p) => <button key={p} onClick={() => setChoice(p)} className={`chip ${choice === p ? "chip-on" : ""}`}>{p}</button>)}
                 <button onClick={() => setChoice("other")} className={`chip ${choice === "other" ? "chip-on" : ""}`}>{listed.length ? "Another number" : "Enter number"}</button>
@@ -182,9 +174,9 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
               {num && !num.mobile ? <p className="text-[12px] font-medium text-amber-800">This looks like a landline. WhatsApp usually needs a mobile number (03xx…).</p> : null}
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            <StepCard no={1} title="Send the message" state={step === 1 ? "now" : "done"}>
               <div className="flex items-center justify-between">
-                <span className="label">{sorted.length > 1 ? "3 · " : ""}What they'll get</span>
+                <span className="text-[12px] text-muted">This text will be typed into the chat:</span>
                 <button onClick={() => setEditing((e) => !e)} className="text-[13px] font-semibold text-brand">{editing ? "Done editing" : "Edit message"}</button>
               </div>
               {editing ? (
@@ -198,56 +190,47 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
                   {kept ? <p className="text-[12px] font-medium text-brand">{kept}</p> : <p className="text-[12px] text-muted">Changes here are for this message only, unless you save them.</p>}
                 </div>
               ) : (
-                <div className="rounded-2xl bg-[#ECE5DD] p-3">
-                  <div className="ml-auto max-w-[92%] whitespace-pre-wrap break-words rounded-xl rounded-tr-sm bg-[#D9FDD3] px-3 py-2 text-[13px] leading-snug text-[#111B21] shadow-sm">
-                    {pdfMode ? <span className="mb-1.5 flex items-center gap-2 rounded-lg bg-white/70 px-2 py-1.5 text-[12px] font-medium"><Icon name="doc" size={16} />{label} (PDF)</span> : null}
-                    {msg}
-                    {pdfMode ? null : <>{"\n\n"}View or download the letter:{"\n"}<span className="text-[#027EB5] underline">{link ? link.replace(/^https?:\/\//, "").slice(0, 38) + "…" : "link is being made…"}</span></>}
-                  </div>
+                <div className="rounded-xl bg-[#ECE5DD] p-2.5">
+                  <div className="ml-auto max-w-[94%] whitespace-pre-wrap break-words rounded-xl rounded-tr-sm bg-[#D9FDD3] px-3 py-2 text-[13px] leading-snug text-[#111B21] shadow-sm">{msg}</div>
                 </div>
               )}
-            </div>
+              {chatUrl ? (
+                <a href={chatUrl} target="_blank" rel="noreferrer" onClick={() => setTimeout(() => setStep(2), 600)}
+                  className="btn min-h-13 gap-2.5 bg-[#25D366] text-[16px] text-[#073B1F] hover:bg-[#1fbe5b]">
+                  <Icon name="whatsapp" size={22} />Open chat &amp; send message
+                </a>
+              ) : (
+                <button disabled className="btn min-h-13 gap-2.5 bg-[#E4E8E3] text-[15px] text-muted"><Icon name="whatsapp" size={22} />Choose a mobile number first</button>
+              )}
+              <p className="text-[12px] leading-snug text-muted">WhatsApp opens the chat with {who} (even if it's not saved in your phone) with this message typed in. Press <b className="text-soft">Send ➤</b>, then come back here.</p>
+            </StepCard>
 
-            {!pdfMode ? (
-              <div className="flex flex-col gap-3 rounded-2xl border border-[#BEE8CC] bg-[#F4FBF6] p-3.5">
-                {chatUrl ? (
-                  <a href={chatUrl} target="_blank" rel="noreferrer" onClick={() => { setSent("link"); log("link"); }}
-                    className="btn min-h-13 gap-2.5 bg-[#25D366] text-[16px] text-[#073B1F] hover:bg-[#1fbe5b]">
-                    <Icon name="whatsapp" size={22} />Open chat in WhatsApp
-                  </a>
-                ) : (
-                  <button disabled className="btn min-h-13 gap-2.5 bg-[#E4E8E3] text-[15px] text-muted">
-                    <Icon name="whatsapp" size={22} />{!num ? "Choose a mobile number first" : linkErr || "Getting ready…"}
-                  </button>
-                )}
-                <Steps items={[
-                  <>WhatsApp opens the chat with {who}, even if it's not saved in your phone.</>,
-                  <>The message and a link to the letter are already typed in.</>,
-                  <>Press <b className="text-ink">Send ➤</b>. They tap the link to open the letter (works for 30 days).</>,
-                ]} />
+            <StepCard no={2} title="Attach the PDF" state={step === 2 ? "now" : step === 1 ? "later" : "done"}>
+              <div className="flex items-center gap-2.5 rounded-xl bg-paper px-3 py-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#E5484D] text-white"><Icon name="doc" size={18} /></span>
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{file?.name ?? (loadErr || "Preparing the PDF…")}</span>
               </div>
-            ) : (
-              <div className="flex flex-col gap-3 rounded-2xl border border-[#BEE8CC] bg-[#F4FBF6] p-3.5">
-                <button onClick={sendPdf} disabled={!file || !num}
-                  className="btn min-h-13 gap-2.5 bg-[#25D366] text-[16px] text-[#073B1F] hover:bg-[#1fbe5b] disabled:bg-[#E4E8E3] disabled:text-muted">
-                  <Icon name="doc" size={20} />{!num ? "Choose a mobile number first" : file ? "Share the PDF" : loadErr || "Preparing the PDF…"}
-                </button>
-                <Steps items={canShareFiles || !file ? [
-                  <>Tap <b className="text-ink">Share the PDF</b>, then choose <b className="text-ink">WhatsApp</b> in the menu.</>,
-                  <>Search for {who} and pick the chat. Phones can't open the chat for you when a file is attached.</>,
-                  <>Press <b className="text-ink">Send ➤</b>. The message goes with the PDF.</>,
-                ] : [
-                  <>The PDF downloads and WhatsApp opens the chat with {who} and the message.</>,
-                  <>Attach the PDF with <b className="text-ink">📎 → Document</b>.</>,
+              <button onClick={attachPdf} disabled={!file || !num}
+                className="btn min-h-13 gap-2.5 bg-[#25D366] text-[16px] text-[#073B1F] hover:bg-[#1fbe5b] disabled:bg-[#E4E8E3] disabled:text-muted">
+                <Icon name="doc" size={20} />{canShareFiles || !file ? "Attach PDF in WhatsApp" : "Download the PDF"}
+              </button>
+              <ol className="flex flex-col gap-1.5">
+                {(canShareFiles || !file ? [
+                  <>In the menu that opens, choose <b className="text-ink">WhatsApp</b>.</>,
+                  <>Pick the same chat. It's usually at the top, since you just messaged it. If not, search {who}.</>,
                   <>Press <b className="text-ink">Send ➤</b>.</>,
-                ]} />
-                {num && (canShareFiles || !file) ? <p className="text-[12px] leading-snug text-muted">Can't find {phone} in WhatsApp? <a href={`https://wa.me/${num.wa}`} target="_blank" rel="noreferrer" className="font-semibold text-[#0B6B34] underline">Start the chat first</a>, come back, then share.</p> : null}
-              </div>
-            )}
-
-            <button onClick={() => setPdfMode((m) => !m)} disabled={pending} className="text-center text-[13px] font-semibold text-brand">
-              {pdfMode ? "← Send a link instead (opens the chat directly)" : "Attach the PDF file instead"}
-            </button>
+                ] : [
+                  <>The PDF downloads to this computer.</>,
+                  <>In the WhatsApp chat, tap <b className="text-ink">📎 → Document</b> and choose it.</>,
+                  <>Press <b className="text-ink">Send ➤</b>.</>,
+                ]).map((t, i) => (
+                  <li key={i} className="flex items-start gap-2 text-[13px] leading-snug text-soft">
+                    <span className="mt-px w-4 shrink-0 text-right font-bold text-[#0B6B34]">{String.fromCharCode(97 + i)}.</span><span className="min-w-0">{t}</span>
+                  </li>
+                ))}
+              </ol>
+            </StepCard>
+            {step === 1 ? <button onClick={() => setStep(2)} className="text-center text-[13px] font-semibold text-muted">Message already sent? Skip to the PDF</button> : <button onClick={() => setStep(1)} className="text-center text-[13px] font-semibold text-muted">← Back to step 1</button>}
           </>
         )}
       </div>

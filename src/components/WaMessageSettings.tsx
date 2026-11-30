@@ -29,7 +29,7 @@ export function WaMessageSettings({ initial }: { initial: string | null }) {
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#DCF5E5] text-[#0B6B34]"><Icon name="whatsapp" size={17} /></span>
         <div className="min-w-0">
           <div className="text-[15px] font-semibold">WhatsApp message</div>
-          <div className="text-[12px] text-muted">What goes with every notice you send. The link to the letter is added below it.</div>
+          <div className="text-[12px] text-muted">Sent first when you send a notice on WhatsApp; the PDF follows it.</div>
         </div>
       </div>
 
@@ -49,7 +49,7 @@ export function WaMessageSettings({ initial }: { initial: string | null }) {
         <span className="label">Preview</span>
         <div className="rounded-2xl bg-[#ECE5DD] p-3">
           <div className="ml-auto max-w-[92%] whitespace-pre-wrap break-words rounded-xl rounded-tr-sm bg-[#D9FDD3] px-3 py-2 text-[13px] leading-snug text-[#111B21] shadow-sm">
-            {fillWa(text, sampleValues)}{"\n\n"}View or download the letter:{"\n"}<span className="text-[#027EB5] underline">beat-app…/n/…</span>
+            {fillWa(text, sampleValues)}
           </div>
         </div>
       </div>

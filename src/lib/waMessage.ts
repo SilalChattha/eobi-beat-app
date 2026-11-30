@@ -13,7 +13,7 @@ export type WaValues = Record<(typeof WA_FIELDS)[number]["key"], string>;
 
 export const DEFAULT_WA = `Assalam-o-Alaikum,
 
-The Employees' Old-Age Benefits Institution has issued the {letter} (Ref. {ref}, dated {date}) to M/S {business}.
+Please find attached the {letter} (Ref. {ref}, dated {date}) issued by the Employees' Old-Age Benefits Institution to M/S {business}.
 
 For registration or any query, please contact {officer} ({officer cell}).
 
