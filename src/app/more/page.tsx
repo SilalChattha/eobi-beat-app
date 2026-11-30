@@ -4,6 +4,7 @@ import { Shell } from "@/components/AppShell";
 import { Avatar, PageHeader } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { logout } from "@/app/actions";
+import { InstallButton } from "@/components/InstallBanner";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ export default async function More() {
           </Link>
         ))}
       </div>
-      <p className="mx-5 lg:mx-0 mt-4 text-[12px] text-muted">Install on your phone: open this site in Chrome → menu → <b>Add to Home screen</b>. Long-press the icon for quick actions.</p>
+      <div className="mx-5 mt-4 lg:mx-0"><InstallButton /></div>
       <form action={logout} className="mx-5 lg:mx-0 mt-4"><button className="btn btn-ghost w-full">Sign out</button></form>
     </Shell>
   );

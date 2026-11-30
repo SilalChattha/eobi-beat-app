@@ -76,6 +76,12 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
     }).sort((a, b) => a.location.localeCompare(b.location) || a.rowIndex - b.rowIndex || a.name.localeCompare(b.name));
   }, [enriched, q, filter, today]);
 
+  const groupAll = useMemo(() => {
+    const g = new Map<string, typeof shown>();
+    shown.forEach((l) => { const k = l.location || l.area || "Other"; if (!g.has(k)) g.set(k, []); g.get(k)!.push(l); });
+    return g;
+  }, [shown]);
+
   const groups = useMemo(() => {
     const g = new Map<string, typeof shown>();
     shown.slice(0, limit).forEach((l) => {
@@ -87,7 +93,14 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
   }, [shown, limit]);
 
   const toggle = (id: number) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const selectGroup = (rows: typeof shown) => setSel((s) => { const n = new Set(s); rows.filter((r) => r.next).forEach((r) => n.add(r.id)); return n; });
+  const allIn = (rows: { id: number }[]) => rows.length > 0 && rows.every((r) => sel.has(r.id));
+  /** Select every row given, or clear them if they're all already selected. */
+  const toggleMany = (rows: { id: number }[]) => setSel((s) => {
+    const n = new Set(s);
+    if (rows.every((r) => n.has(r.id))) rows.forEach((r) => n.delete(r.id)); else rows.forEach((r) => n.add(r.id));
+    return n;
+  });
+  const allShownSelected = allIn(shown);
   const picked = enriched.filter((l) => sel.has(l.id));
   const tally: Record<string, number> = {};
   picked.forEach((p) => { const k = p.next ? letterOf(p.next).label : "Nothing due"; tally[k] = (tally[k] ?? 0) + 1; });
@@ -128,17 +141,29 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         </div>
       </div>
 
-      <div className="px-5 pb-1 text-[12px] text-muted lg:px-0">{shown.length} shown</div>
+      {selecting ? (
+        <div className="mx-5 mb-2 flex items-center gap-3 rounded-xl border border-[#9CC7AE] bg-brand-wash px-3 py-2 lg:mx-0">
+          <span className="flex-1 text-[13px] text-soft"><b className="text-ink">{sel.size}</b> selected{sel.size && !allShownSelected ? ` of ${shown.length} shown` : ""}</span>
+          <button onClick={() => toggleMany(shown)} className="text-[13px] font-semibold text-brand">{allShownSelected ? "Deselect all" : `Select all ${shown.length} shown`}</button>
+          {sel.size ? <button onClick={() => setSel(new Set())} className="text-[13px] font-semibold text-muted">Clear</button> : null}
+        </div>
+      ) : (
+        <div className="px-5 pb-1 text-[12px] text-muted lg:px-0">{shown.length} shown</div>
+      )}
       <div className="lg:card lg:overflow-hidden">
       <div className={`hidden border-b border-line bg-white px-5 py-2.5 lg:grid ${selecting ? COLS_SEL : COLS} lg:items-center lg:gap-4`}>
-        {selecting ? <span /> : null}
+        {selecting ? (
+          <button onClick={() => toggleMany(shown)} aria-label={allShownSelected ? "Deselect all shown" : "Select all shown"} className={`flex h-6 w-6 items-center justify-center rounded-[7px] ${allShownSelected ? "bg-brand text-white" : sel.size ? "bg-brand/60 text-white" : "border-2 border-[#B8C0B9]"}`}>
+            {allShownSelected ? <Icon name="check" size={14} strokeWidth={3} /> : sel.size ? <span className="h-0.5 w-3 rounded bg-white" /> : null}
+          </button>
+        ) : null}
         {["Business", "Building / area", "Contact", "Status", "Next letter", "Follow-up"].map((h) => <span key={h} className="label">{h}</span>)}
       </div>
       {groups.map(([name, rows]) => (
         <section key={name}>
           <div className="flex items-center justify-between border-t border-line bg-[#EDF0EB] px-5 py-2 lg:border-t-0 lg:py-1.5">
-            <span className="truncate text-[12px] font-bold uppercase tracking-wide text-soft lg:text-[11px]">{name} · {rows.length}</span>
-            {selecting ? <button onClick={() => selectGroup(rows)} className="text-[13px] font-semibold text-brand">Select all</button> : null}
+            <span className="truncate text-[12px] font-bold uppercase tracking-wide text-soft lg:text-[11px]">{name} · {(groupAll.get(name) ?? rows).length}</span>
+            {selecting ? <button onClick={() => toggleMany(groupAll.get(name) ?? rows)} className="text-[13px] font-semibold text-brand">{allIn(groupAll.get(name) ?? rows) ? "Deselect" : "Select all"} {(groupAll.get(name) ?? rows).length}</button> : null}
           </div>
           {rows.map((l) => {
             const on = sel.has(l.id);

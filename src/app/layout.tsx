@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { RegisterSW } from "@/components/RegisterSW";
+import { InstallBanner } from "@/components/InstallBanner";
 
 export const metadata: Metadata = {
   title: "Beat App · EOBI",
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-dvh antialiased">
         {children}
         <RegisterSW />
+        <InstallBanner />
       </body>
     </html>
   );
