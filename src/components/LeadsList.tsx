@@ -1,13 +1,13 @@
 "use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Icon } from "./Icon";
 import { StatusPill } from "./ui";
 import { nextLetter, type NoticeLite } from "@/lib/letters";
 import { letterOf } from "@/lib/constants";
 import { daysBetween, niceDate } from "@/lib/dates";
 
+const TITLES: Record<string, string> = { due: "Letters due", unseen: "New from team", followup: "Follow-ups due" };
 const COLS = "lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_150px_120px_90px]";
 const COLS_SEL = "lg:grid-cols-[24px_minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_150px_120px_90px]";
 
@@ -32,10 +32,8 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
   leads: Row[]; notices: (NoticeLite & { leadId: number })[]; unseen: number[]; campaigns: { id: number; name: string }[];
   campaignId: number | null; initialQ: string; initialFilter: string; today: string;
 }) {
-  const router = useRouter();
   const [q, setQ] = useState(initialQ);
   const [filter, setFilter] = useState(initialFilter);
-  const [selecting, setSelecting] = useState(initialFilter === "due");
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [limit, setLimit] = useState(250);
 
@@ -110,18 +108,11 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
       <div className="sticky top-0 z-20 flex flex-col gap-3 bg-paper px-5 pb-3 pt-4 lg:px-0">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="font-display text-2xl font-semibold lg:text-[28px]">Leads</h1>
-            <label className="flex items-center gap-1 text-[13px] font-semibold text-brand">
-              <span className="sr-only">List</span>
-              <select value={campaignId ?? "all"} onChange={(e) => router.push(`/leads?c=${e.target.value}`)} className="max-w-[220px] bg-transparent outline-none">
-                <option value="all">All lists · {campaignId ? "" : leads.length}</option>
-                {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
+            <Link href="/leads" className="flex items-center gap-1 text-[13px] font-semibold text-brand"><Icon name="back" size={16} />Lists</Link>
+            <h1 className="font-display truncate text-2xl font-semibold lg:text-[28px]">{campaignId ? campaigns.find((c) => c.id === campaignId)?.name ?? "List" : initialQ ? "Search results" : TITLES[initialFilter] ?? "All businesses"}</h1>
           </div>
           <div className="flex gap-2">
             {campaignId ? <a href={`/api/export?campaignId=${campaignId}`} className="btn btn-ghost h-10 px-3 text-[13px]" aria-label="Export to Excel"><Icon name="download" size={18} /></a> : null}
-            <button onClick={() => { setSelecting(!selecting); setSel(new Set()); }} className="btn btn-ghost h-10 px-3.5 text-[14px]">{selecting ? "Done" : "Select"}</button>
           </div>
         </div>
         <label className="flex h-11 items-center gap-2.5 rounded-[14px] border border-edge bg-white px-3.5 lg:max-w-md">
@@ -141,38 +132,30 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         </div>
       </div>
 
-      {selecting ? (
-        <div className="mx-5 mb-2 flex items-center gap-3 rounded-xl border border-[#9CC7AE] bg-brand-wash px-3 py-2 lg:mx-0">
-          <span className="flex-1 text-[13px] text-soft"><b className="text-ink">{sel.size}</b> selected{sel.size && !allShownSelected ? ` of ${shown.length} shown` : ""}</span>
-          <button onClick={() => toggleMany(shown)} className="text-[13px] font-semibold text-brand">{allShownSelected ? "Deselect all" : `Select all ${shown.length} shown`}</button>
-          {sel.size ? <button onClick={() => setSel(new Set())} className="text-[13px] font-semibold text-muted">Clear</button> : null}
-        </div>
-      ) : (
-        <div className="px-5 pb-1 text-[12px] text-muted lg:px-0">{shown.length} shown</div>
-      )}
+      <div className="mx-5 mb-2 flex items-center gap-3 rounded-xl border border-line bg-white px-3 py-2 lg:mx-0" style={sel.size ? { borderColor: "#9CC7AE", background: "#F1F8F3" } : undefined}>
+        <span className="flex-1 text-[13px] text-soft">{sel.size ? <><b className="text-ink">{sel.size}</b> selected{!allShownSelected ? ` of ${shown.length}` : ""}</> : <>{shown.length} shown</>}</span>
+        {shown.length ? <button onClick={() => toggleMany(shown)} className="text-[13px] font-semibold text-brand">{allShownSelected ? "Deselect all" : `Select all ${shown.length}`}</button> : null}
+        {sel.size ? <button onClick={() => setSel(new Set())} className="text-[13px] font-semibold text-muted">Clear</button> : null}
+      </div>
       <div className="lg:card lg:overflow-hidden">
-      <div className={`hidden border-b border-line bg-white px-5 py-2.5 lg:grid ${selecting ? COLS_SEL : COLS} lg:items-center lg:gap-4`}>
-        {selecting ? (
+      <div className={`hidden border-b border-line bg-white px-5 py-2.5 lg:grid ${COLS_SEL} lg:items-center lg:gap-4`}>
+        {(
           <button onClick={() => toggleMany(shown)} aria-label={allShownSelected ? "Deselect all shown" : "Select all shown"} className={`flex h-6 w-6 items-center justify-center rounded-[7px] ${allShownSelected ? "bg-brand text-white" : sel.size ? "bg-brand/60 text-white" : "border-2 border-[#B8C0B9]"}`}>
             {allShownSelected ? <Icon name="check" size={14} strokeWidth={3} /> : sel.size ? <span className="h-0.5 w-3 rounded bg-white" /> : null}
           </button>
-        ) : null}
+        )}
         {["Business", "Building / area", "Contact", "Status", "Next letter", "Follow-up"].map((h) => <span key={h} className="label">{h}</span>)}
       </div>
       {groups.map(([name, rows]) => (
         <section key={name}>
           <div className="flex items-center justify-between border-t border-line bg-[#EDF0EB] px-5 py-2 lg:border-t-0 lg:py-1.5">
             <span className="truncate text-[12px] font-bold uppercase tracking-wide text-soft lg:text-[11px]">{name} · {(groupAll.get(name) ?? rows).length}</span>
-            {selecting ? <button onClick={() => toggleMany(groupAll.get(name) ?? rows)} className="text-[13px] font-semibold text-brand">{allIn(groupAll.get(name) ?? rows) ? "Deselect" : "Select all"} {(groupAll.get(name) ?? rows).length}</button> : null}
+            <button onClick={() => toggleMany(groupAll.get(name) ?? rows)} className="text-[13px] font-semibold text-brand">{allIn(groupAll.get(name) ?? rows) ? "Deselect" : "Select all"} {(groupAll.get(name) ?? rows).length}</button>
           </div>
           {rows.map((l) => {
             const on = sel.has(l.id);
             const inner = (
               <>
-                {selecting ? (
-                  on ? <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] bg-brand text-white"><Icon name="check" size={14} strokeWidth={3} /></span>
-                     : <span className={`h-6 w-6 shrink-0 rounded-[7px] border-2 ${l.next ? "border-[#B8C0B9]" : "border-dashed border-[#CDD3CC]"}`} />
-                ) : null}
                 <span className="min-w-0 flex-1 lg:flex-none">
                   <span className="flex items-center gap-1.5">
                     {l.unseen ? <span className="h-2 w-2 shrink-0 rounded-full bg-[#0F766E]" title="New activity from your team" /> : null}
@@ -193,10 +176,15 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
                 <span className={`hidden text-[13px] lg:block ${l.nextFollowUp && l.nextFollowUp <= today ? "font-semibold text-[#A3340F]" : "text-soft"}`}>{l.nextFollowUp ? niceDate(l.nextFollowUp) : <span className="text-muted">—</span>}</span>
               </>
             );
-            const cls = `flex w-full items-center gap-3 border-b border-line px-5 py-3 text-left lg:grid ${selecting ? COLS_SEL : COLS} lg:gap-4 lg:py-2.5 ${on ? "bg-brand-wash" : "bg-white hover:bg-[#FAFBF9]"}`;
-            return selecting
-              ? <button key={l.id} className={cls} onClick={() => toggle(l.id)}>{inner}</button>
-              : <Link key={l.id} href={`/leads/${l.id}`} className={cls}>{inner}</Link>;
+            return (
+              <div key={l.id} className={`flex w-full items-center gap-1 border-b border-line py-1 pl-2.5 pr-5 lg:grid ${COLS_SEL} lg:gap-4 lg:py-1 lg:pl-5 ${on ? "bg-brand-wash" : "bg-white hover:bg-[#FAFBF9]"}`}>
+                <button onClick={() => toggle(l.id)} aria-label={on ? `Deselect ${l.name}` : `Select ${l.name}`} aria-pressed={on} className="flex h-11 w-11 shrink-0 items-center justify-center lg:h-8 lg:w-6">
+                  {on ? <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-brand text-white"><Icon name="check" size={14} strokeWidth={3} /></span>
+                      : <span className={`h-6 w-6 rounded-[7px] border-2 bg-white ${l.next ? "border-[#B8C0B9]" : "border-dashed border-[#CDD3CC]"}`} />}
+                </button>
+                <Link href={`/leads/${l.id}`} className="flex min-w-0 flex-1 items-center gap-3 py-2 lg:contents">{inner}</Link>
+              </div>
+            );
           })}
         </section>
       ))}
@@ -204,13 +192,17 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
       {shown.length > limit ? <div className="p-4 text-center"><button className="btn btn-ghost" onClick={() => setLimit(limit + 250)}>Show more ({shown.length - limit})</button></div> : null}
       {shown.length === 0 ? <p className="p-8 text-center text-[14px] text-muted">No businesses match.</p> : null}
 
-      {selecting && sel.size > 0 ? (
+      {sel.size > 0 ? (
         <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white px-4 pt-3 lg:left-60 lg:pb-3">
           <div className="mx-auto flex max-w-xl flex-col gap-2 lg:max-w-6xl lg:flex-row lg:items-center lg:gap-4 lg:px-6">
             <span className="text-[12px] text-muted lg:flex-1 lg:text-[13px]"><b className="text-ink">{sel.size} selected</b> · {Object.entries(tally).map(([k, v]) => `${v} × ${k}`).join("  ·  ")}</span>
             <div className="flex gap-2">
               <button className="btn btn-ghost" onClick={() => setSel(new Set())}>Clear</button>
-              <Link href={`/notices/new?ids=${[...sel].join(",")}`} className="btn btn-primary flex-1"><Icon name="doc" />Generate {picked.filter((p) => p.next).length} notices</Link>
+              {picked.some((p) => p.next) ? (
+                <Link href={`/notices/new?ids=${[...sel].join(",")}`} className="btn btn-primary flex-1"><Icon name="doc" />Generate {picked.filter((p) => p.next).length} notice{picked.filter((p) => p.next).length === 1 ? "" : "s"}</Link>
+              ) : (
+                <span className="btn flex-1 cursor-default bg-[#E4E8E3] text-[14px] text-muted">No letter due for the selected</span>
+              )}
             </div>
           </div>
         </div>

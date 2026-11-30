@@ -1,7 +1,9 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMe } from "@/lib/session";
-import { campaignsFor, unseenLeadIds } from "@/lib/server";
+import { campaignsFor, myBeats, unseenLeadIds } from "@/lib/server";
+import { CampaignsHome } from "@/components/CampaignsHome";
+import { sql } from "drizzle-orm";
 import { Shell } from "@/components/AppShell";
 import { LeadsList } from "@/components/LeadsList";
 import { Live } from "@/components/Live";
@@ -13,6 +15,38 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const me = await requireMe();
   const sp = await searchParams;
   const camps = await campaignsFor(me);
+
+  // No list, search or filter chosen: show the lists (campaigns) first.
+  if (!sp.c && !sp.q && !sp.filter) {
+    const beats = await myBeats(me);
+    const ids = camps.map((c) => c.id);
+    const counts = ids.length ? await db.select({ c: schema.leads.campaignId, status: schema.leads.status, n: sql<number>`count(*)::int` })
+      .from(schema.leads).where(inArray(schema.leads.campaignId, ids)).groupBy(schema.leads.campaignId, schema.leads.status) : [];
+    const due = ids.length ? (await db.execute<{ c: number; n: number }>(sql`
+      select l.campaign_id as c, count(*)::int as n from leads l
+      where l.campaign_id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) and l.status in ('letter1','reminder1','final')
+        and (select max(issue_date) from notices n where n.lead_id = l.id and not n.voided) <= now()::date - 7
+      group by l.campaign_id`)).rows : [];
+    const unseenIds = await unseenLeadIds(me);
+    const unseenRows = unseenIds.length ? await db.select({ c: schema.leads.campaignId }).from(schema.leads).where(inArray(schema.leads.id, unseenIds)) : [];
+    const sum = (id: number, keys: string[]) => counts.filter((r) => r.c === id && keys.includes(r.status)).reduce((a, r) => a + r.n, 0);
+    const cards = camps.map((c) => ({
+      id: c.id, name: c.name, beat: beats.find((b) => b.id === c.beatId)?.name ?? "", sourceFile: c.sourceFile, createdAt: c.createdAt.toISOString(),
+      total: sum(c.id, counts.filter((r) => r.c === c.id).map((r) => r.status)),
+      worked: sum(c.id, ["contacted", "info_collected"]),
+      letters: sum(c.id, ["letter1", "reminder1", "final"]),
+      showcause: sum(c.id, ["showcause", "escalate"]),
+      registered: sum(c.id, ["reg_in_progress", "registered"]),
+      due: Number(due.find((d) => Number(d.c) === c.id)?.n ?? 0),
+      unseen: unseenRows.filter((r) => r.c === c.id).length,
+    }));
+    return (
+      <Shell>
+        <Live />
+        <CampaignsHome campaigns={cards} totalLeads={cards.reduce((a, c) => a + c.total, 0)} />
+      </Shell>
+    );
+  }
   const campaignId = sp.c === "all" ? null : Number(sp.c) || null;
   const where = me.beatIds.length
     ? campaignId ? and(inArray(schema.leads.beatId, me.beatIds), eq(schema.leads.campaignId, campaignId)) : inArray(schema.leads.beatId, me.beatIds)

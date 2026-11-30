@@ -1,7 +1,7 @@
 // Beat App service worker: app-shell caching so screens you've opened still load without signal.
 // Updates logged offline are kept in IndexedDB by the app and synced when back online.
-const VERSION = "beat-v1";
-const SHELL = ["/offline", "/manifest.webmanifest", "/icons/icon-192.png", "/eobi-logo.png"];
+const VERSION = "beat-v2";
+const SHELL = ["/offline", "/manifest.webmanifest", "/icons/icon-192.png", "/eobi-logo.png", "/favicon.ico"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

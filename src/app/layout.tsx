@@ -8,7 +8,10 @@ export const metadata: Metadata = {
   description: "Lead tracking and registration notices for EOBI Beat Officers",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "Beat App", statusBarStyle: "default" },
-  icons: { icon: "/icons/icon-192.png", apple: "/icons/icon-192.png" },
+  icons: {
+    icon: [{ url: "/favicon.ico", sizes: "any" }, { url: "/icons/favicon-32.png", type: "image/png", sizes: "32x32" }],
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export const viewport: Viewport = { themeColor: "#0E5A3C", width: "device-width", initialScale: 1, viewportFit: "cover" };
