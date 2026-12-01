@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "./Icon";
@@ -45,7 +45,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
   const issued = notices.filter((x) => !x.voided);
   const router = useRouter();
   const [logOpen, setLogOpen] = useState<null | { kind: string }>(null);
-  const [editing, setEditing] = useState(false);
+  const [openField, setOpenField] = useState<string | null>(null);
   const [historyBy, setHistoryBy] = useState<number | "all">("all");
   const [pending, start] = useTransition();
   const [note, setNote] = useState("");
@@ -173,7 +173,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           {lead.phones ? (
             <a href={`tel:${firstPhone(lead.phones)}`} onClick={call} className={`${ACTION} bg-brand text-white`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Call</span></a>
           ) : (
-            <button onClick={() => setEditing(true)} className={`${ACTION} border border-dashed border-edge bg-white text-muted`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Add phone</span></button>
+            <button onClick={() => { setOpenField("phones"); setTimeout(() => document.getElementById("field-phones")?.scrollIntoView({ block: "center", behavior: "smooth" }), 50); }} className={`${ACTION} border border-dashed border-edge bg-white text-muted`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Add phone</span></button>
           )}
           <a href={lead.phones ? `https://wa.me/${waNumber(lead.phones)}` : undefined} target="_blank" rel="noreferrer" aria-disabled={!lead.phones} className={`${ACTION} border border-edge bg-white ${lead.phones ? "text-ink" : "pointer-events-none text-muted opacity-60"}`}><Icon name="whatsapp" size={18} className="text-brand" /><span className="max-w-full truncate">WhatsApp</span></a>
           <button onClick={() => setLogOpen({ kind: "visit" })} className={`${ACTION} border border-edge bg-white`}><Icon name="edit" size={18} className="text-brand" /><span className="max-w-full truncate">Log</span></button>
@@ -272,33 +272,18 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           </div>
         ) : null}
 
-        {/* details */}
-        <div className="flex items-center justify-between pt-1">
+        {/* details: tap a value to change it; it saves by itself */}
+        <div className="flex items-baseline justify-between pt-1">
           <h2 className="font-display text-[16px] font-semibold">Details</h2>
-          <button onClick={() => setEditing(!editing)} className="text-[13px] font-semibold text-brand">{editing ? "Cancel" : "Edit"}</button>
+          <span className="text-[12px] text-muted">Tap any detail to change it</span>
         </div>
-        {editing ? (
-          <EditForm fields={fields} onDone={() => { setEditing(false); router.refresh(); }} leadId={lead.id} />
-        ) : (
-          <div className="card overflow-hidden lg:grid lg:grid-cols-2">
-            {fields.filter((f) => f.value || latestUnseen.has(f.key) || ["status", "contactPerson", "phones", "insuredPersons"].includes(f.key)).map((f) => {
-              const u = latestUnseen.get(f.key);
-              return (
-                <div key={f.key} className="flex gap-2.5 border-b border-[#F1F3F0] py-2.5 pr-3 last:border-0" style={{ background: u ? "#F3FAF9" : undefined }}>
-                  <span className="w-[3px] rounded-r" style={{ background: u ? u.userColor : "transparent" }} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="label">{f.label}</span>
-                      {u ? <span className="text-[11px] font-semibold" style={{ color: u.userColor }}>{u.userName.split(" ")[0]} · {timeAgo(u.at)}</span> : null}
-                    </span>
-                    {u ? <span className="block text-[12px] text-[#8A938C] line-through">{display(f.key, u.oldValue)}</span> : null}
-                    <span className="block break-words text-[14px] font-medium">{f.key === "status" ? statusOf(f.value).label : f.type === "date" ? (f.value ? dmy(f.value) : "—") : f.value || "—"}</span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        <div className="card overflow-hidden lg:grid lg:grid-cols-2">
+          {fields.map((f) => (
+            <InlineField key={f.key} field={f} leadId={lead.id} unseen={latestUnseen.get(f.key)} display={display}
+              open={openField === f.key} onOpen={() => setOpenField(f.key)} onClose={() => setOpenField((o) => (o === f.key ? null : o))}
+              onSaved={() => router.refresh()} />
+          ))}
+        </div>
 
       </div>
 
@@ -379,40 +364,109 @@ function PresenceSlot({ leadId }: { leadId: number }) {
   return <span className="flex-1 flex justify-center"><Live leadId={leadId} showPresence /></span>;
 }
 
-function EditForm({ fields, leadId, onDone }: { fields: { key: string; label: string; value: string; type?: string }[]; leadId: number; onDone: () => void }) {
-  const [vals, setVals] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.value])));
-  const [pending, start] = useTransition();
+type DetailField = { key: string; label: string; value: string; type?: string };
+type Unseen = { userName: string; userColor: string; at: string; oldValue: string | null };
+
+/**
+ * One detail. Tap it to change it in place; it saves when you tap away, press Enter, or leave the page
+ * (a status, date or choice saves as soon as it's picked). Escape puts it back.
+ */
+function InlineField({ field: f, leadId, unseen: u, display, open, onOpen, onClose, onSaved }: {
+  field: DetailField; leadId: number; unseen?: Unseen; display: (key: string, v: string | null) => string;
+  open: boolean; onOpen: () => void; onClose: () => void; onSaved: () => void;
+}) {
+  const [value, setValue] = useState(f.value);   // what's shown (updated straight away when saved)
+  const [draft, setDraft] = useState(f.value);
+  const [state, setState] = useState<"" | "saving" | "saved" | "error">("");
   const [err, setErr] = useState("");
-  const save = () => start(async () => {
-    const patch: Record<string, unknown> = {};
-    const extra: Record<string, string> = {};
-    for (const f of fields) {
-      if (vals[f.key] === f.value) continue;
-      if (f.key.startsWith("extra.")) extra[f.key.slice(6)] = vals[f.key];
-      else patch[f.key] = vals[f.key];
-    }
-    if (Object.keys(extra).length) patch.extra = extra;
-    try { await updateLeadAction(leadId, patch); onDone(); } catch (e) { setErr((e as Error).message); }
-  });
+  const saved = useRef(f.value);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const inflight = useRef<string | null>(null); // a value already on its way, so it isn't sent twice
+  useEffect(() => { if (!open) { setValue(f.value); setDraft(f.value); saved.current = f.value; } }, [f.value]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const save = async (v: string, close = true) => {
+    const next = f.type === "tel" || f.type === "text" || !f.type ? v.trim() : v;
+    if (next === saved.current) { if (close) onClose(); return; }
+    if (f.key === "name" && !next) { setErr("A business needs a name."); setState("error"); return; }
+    if (f.type === "number" && next && !/^\d+$/.test(next)) { setErr("Enter a whole number."); setState("error"); return; }
+    setState("saving"); setErr(""); inflight.current = next;
+    const patch: Record<string, unknown> = f.key.startsWith("extra.") ? { extra: { [f.key.slice(6)]: next } } : { [f.key]: next };
+    try {
+      await updateLeadAction(leadId, patch);
+      saved.current = next; setValue(next); setDraft(next); setState("saved");
+      if (close) onClose();
+      onSaved();
+      setTimeout(() => setState((st) => (st === "saved" ? "" : st)), 2000);
+    } catch (e) { inflight.current = null; setErr((e as Error).message || "Couldn't save. Check your connection."); setState("error"); }
+  };
+
+  // closing the page, going back or switching apps mid-edit still saves: the browser sends it even as the page goes
+  const beacon = () => {
+    const v = f.type === "date" || f.key === "status" ? draftRef.current : draftRef.current.trim();
+    if (v === saved.current || v === inflight.current || (f.key === "name" && !v) || (f.type === "number" && v && !/^\d+$/.test(v))) return;
+    const patch = f.key.startsWith("extra.") ? { extra: { [f.key.slice(6)]: v } } : { [f.key]: v };
+    if (navigator.sendBeacon?.(`/api/leads/${leadId}`, new Blob([JSON.stringify(patch)], { type: "application/json" }))) saved.current = v;
+  };
+  useEffect(() => {
+    if (!open) return;
+    const hidden = () => { if (document.visibilityState === "hidden") beacon(); };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", beacon);
+    return () => { document.removeEventListener("visibilitychange", hidden); window.removeEventListener("pagehide", beacon); beacon(); };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const cancel = () => { setDraft(saved.current); setState(""); setErr(""); onClose(); };
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { e.preventDefault(); cancel(); }
+    if (e.key === "Enter" && f.key !== "address") { e.preventDefault(); void save(draft); }
+  };
+  const shown = f.key === "status" ? statusOf(value).label : f.type === "date" ? (value ? dmy(value) : "") : value;
+  const input = "w-full rounded-lg border border-brand bg-white px-2.5 py-2 text-[15px] font-medium outline-none shadow-[0_0_0_3px_rgba(14,90,60,0.12)]";
+
   return (
-    <div className="card flex flex-col gap-3 p-3.5">
-      {fields.map((f) => (
-        <label key={f.key} className="flex flex-col gap-1">
+    <div id={`field-${f.key}`} className="flex gap-2.5 border-b border-[#F1F3F0] last:border-0" style={{ background: open ? "#F7FAF8" : u ? "#F3FAF9" : undefined }}>
+      <span className="w-[3px] shrink-0 rounded-r" style={{ background: open ? "#0E5A3C" : u ? u.userColor : "transparent" }} />
+      <div className="min-w-0 flex-1 py-2.5 pr-3">
+        <span className="flex items-center justify-between gap-2">
           <span className="label">{f.label}</span>
-          {f.key === "status" ? (
-            <select className="input" value={vals[f.key]} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })}>
-              {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>
-          ) : f.key === "address" ? (
-            <textarea className="input" rows={2} value={vals[f.key]} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} />
-          ) : (
-            <input className="input" type={f.type === "number" ? "number" : f.type === "date" ? "date" : f.type === "tel" ? "tel" : "text"} value={vals[f.key]} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} />
-          )}
-        </label>
-      ))}
-      {err ? <p className="text-sm text-red-700">{err}</p> : null}
-      <button className="btn btn-primary" disabled={pending} onClick={save}>{pending ? "Saving…" : "Save changes"}</button>
-      <p className="text-[12px] text-muted">Every change is recorded with your name, so your team sees exactly what changed.</p>
+          {state === "saving" ? <span className="text-[11px] font-semibold text-muted">Saving…</span>
+            : state === "saved" ? <span className="flex items-center gap-1 text-[11px] font-semibold text-brand"><Icon name="check" size={12} strokeWidth={3} />Saved</span>
+            : u && !open ? <span className="text-[11px] font-semibold" style={{ color: u.userColor }}>{u.userName.split(" ")[0]} · {timeAgo(u.at)}</span> : null}
+        </span>
+        {open ? (
+          <div className="mt-1 flex flex-col gap-1">
+            {f.key === "status" ? (
+              <select autoFocus className={input} value={draft} onChange={(e) => { setDraft(e.target.value); void save(e.target.value); }} onKeyDown={keys}>
+                {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+              </select>
+            ) : f.type === "date" ? (
+              <div className="flex gap-2">
+                <input autoFocus type="date" className={input} value={draft} onChange={(e) => { setDraft(e.target.value); if (e.target.value) void save(e.target.value); }} onKeyDown={keys} />
+                {saved.current ? <button onClick={() => { setDraft(""); void save(""); }} className="btn btn-ghost min-h-10 shrink-0 px-3 text-[13px]">Clear</button> : null}
+              </div>
+            ) : f.key === "address" ? (
+              <textarea autoFocus rows={3} className={input} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => void save(draft)} onKeyDown={keys} />
+            ) : (
+              <input autoFocus className={input} value={draft} onChange={(e) => { setDraft(e.target.value); if (state === "error") setState(""); }} onBlur={() => void save(draft)} onKeyDown={keys}
+                type={f.type === "tel" ? "tel" : "text"} inputMode={f.type === "number" ? "numeric" : f.type === "tel" ? "tel" : undefined} enterKeyHint="done"
+                placeholder={f.type === "tel" ? "03xx-xxxxxxx (add more with a comma)" : ""} />
+            )}
+            {state === "error" ? <span className="text-[12px] font-medium text-red-700">{err}</span>
+              : f.key === "status" || f.type === "date"
+                ? <span className="flex items-center gap-3 text-[11px] text-muted">Saves as soon as you pick.<button onClick={cancel} className="font-semibold text-brand">Close</button></span>
+                : <span className="text-[11px] text-muted">Saves when you tap away{f.key === "address" ? "" : " or press Enter"}.</span>}
+          </div>
+        ) : (
+          <button onClick={onOpen} className="group -mx-1 mt-0.5 flex w-[calc(100%+0.5rem)] items-start justify-between gap-2 rounded-md px-1 py-0.5 text-left hover:bg-paper" aria-label={`Change ${f.label}`}>
+            <span className="min-w-0 flex-1">
+              {u ? <span className="block text-[12px] text-[#8A938C] line-through">{display(f.key, u.oldValue)}</span> : null}
+              <span className={`block break-words text-[14px] font-medium ${shown ? "" : "text-muted"}`}>{shown || "Tap to add"}</span>
+            </span>
+            <Icon name="edit" size={13} className="mt-1 shrink-0 text-[#B8C0B9] opacity-0 transition-opacity group-hover:opacity-100" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }
