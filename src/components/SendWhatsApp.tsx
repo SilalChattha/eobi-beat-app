@@ -80,18 +80,20 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
   // The PDF, loaded ahead so the share menu can open straight from the tap (phones require that).
   const [file, setFile] = useState<File | null>(null);
   const [loadErr, setLoadErr] = useState("");
+  const [reload, setReload] = useState(0);
+  const [attachErr, setAttachErr] = useState("");
   useEffect(() => {
     if (!n) return;
     let stop = false;
     setFile(null); setLoadErr("");
-    fetch(`/api/notices/letter/${n.id}`).then(async (r) => {
-      if (!r.ok) throw new Error();
+    fetch(`/api/notices/letter/${n.id}`, { cache: "no-store" }).then(async (r) => {
+      if (!r.ok) throw new Error(`${r.status}`);
       const blob = await r.blob();
       const name = `EOBI ${label} ${n.refNo} - ${lead.name}`.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 110) + ".pdf";
       if (!stop) setFile(new File([blob], name, { type: "application/pdf" }));
-    }).catch(() => !stop && setLoadErr("Couldn't prepare the PDF. Check your connection."));
+    }).catch((e) => !stop && setLoadErr(`Couldn't prepare the PDF${(e as Error).message ? ` (${(e as Error).message})` : ""}. Check your connection.`));
     return () => { stop = true; };
-  }, [n?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [n?.id, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canShareFiles = typeof navigator !== "undefined" && !!file && !!navigator.canShare?.({ files: [file] });
   // where they are: 1 = send the message, 2 = attach the PDF, 3 = done
@@ -101,14 +103,31 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
   const log = () => start(async () => { await logWhatsAppSend({ leadId: lead.id, noticeId, phone: phone.trim(), method: "pdf", savePhone: choice === "other" && save }); });
   const chatUrl = num ? `https://wa.me/${num.wa}?text=${encodeURIComponent(msg)}` : "";
 
-  const attachPdf = async () => {
+  const [downloaded, setDownloaded] = useState(false);
+  const download = () => {
     if (!file) return;
+    setDownloaded(true);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+  };
+  const attachPdf = async () => {
+    setAttachErr("");
+    if (!file) { setAttachErr(loadErr || "The PDF is still loading. Tap again in a moment."); return; }
     if (canShareFiles) {
-      try { await navigator.share({ files: [file], title: file.name }); setStep(3); log(); } catch { /* closed without sending */ }
+      try {
+        // the file alone (the message already went in step 1)
+        await navigator.share({ files: [file] });
+        setStep(3); log();
+      } catch (e) {
+        const err = e as DOMException;
+        if (err?.name === "AbortError") return; // they closed the menu
+        // say what the phone said, so it can be fixed, and offer the way that always works
+        setAttachErr(`Your phone didn't open the share menu${err?.name ? ` (${err.name}${err.message ? `: ${err.message}` : ""})` : ""}.`);
+      }
     } else {
       // computers: download it, then attach it in the open chat
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+      download();
       setStep(3); log();
     }
   };
@@ -132,7 +151,7 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] text-white"><Icon name="check" size={26} strokeWidth={3} /></span>
             <div className="text-[16px] font-semibold">Notice sent</div>
             <p className="max-w-xs text-[13px] leading-snug text-soft">
-              {canShareFiles ? <>Message and PDF are on their way to {who}.</> : <>The PDF is downloaded. In the WhatsApp chat, attach it with <b>📎 → Document</b> and send.</>}
+              {!downloaded ? <>Message and PDF are on their way to {who}.</> : <>The PDF is downloaded. In the WhatsApp chat, attach it with <b>📎 → Document</b> and send.</>}
               {" "}It's recorded in this business's history.
             </p>
             <div className="flex flex-wrap justify-center gap-2">
@@ -210,6 +229,17 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#E5484D] text-white"><Icon name="doc" size={18} /></span>
                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{file?.name ?? (loadErr || "Preparing the PDF…")}</span>
               </div>
+              {attachErr ? (
+                <div className="flex flex-col gap-2 rounded-xl border border-[#F2B8B0] bg-[#FFF1EF] p-3 text-[13px] text-[#9A2A1C]">
+                  <span className="font-medium">{attachErr}</span>
+                  <span className="text-soft">Try again, or download the PDF and attach it in the WhatsApp chat with <b className="text-ink">📎 → Document</b>.</span>
+                  <div className="flex gap-2">
+                    <button onClick={attachPdf} className="btn btn-ghost min-h-10 flex-1 text-[13px]">Try again</button>
+                    <button onClick={() => { download(); setStep(3); log(); }} className="btn btn-primary min-h-10 flex-1 gap-1.5 text-[13px]"><Icon name="download" size={15} />Download PDF</button>
+                  </div>
+                </div>
+              ) : null}
+              {loadErr ? <button onClick={() => setReload((x) => x + 1)} className="btn btn-ghost min-h-10 text-[13px]">Couldn&apos;t load the PDF. Try again</button> : null}
               <button onClick={attachPdf} disabled={!file || !num}
                 className="btn min-h-13 gap-2.5 bg-[#25D366] text-[16px] text-[#073B1F] hover:bg-[#1fbe5b] disabled:bg-[#E4E8E3] disabled:text-muted">
                 <Icon name="doc" size={20} />{canShareFiles || !file ? "Attach PDF in WhatsApp" : "Download the PDF"}
