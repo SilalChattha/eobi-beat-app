@@ -7,6 +7,8 @@ import { Shell } from "@/components/AppShell";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { floorLabel, placeList } from "@/lib/places";
+import { helperStatus } from "@/lib/helper";
+import { desc } from "drizzle-orm";
 
 /** Businesses in the same building (same list) not contacted yet, nearest floor/suite after this one first. */
 async function sameBuilding(lead: { id: number; campaignId: number | null }) {
@@ -41,6 +43,9 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const [office] = await officesForLeads([f.lead.id]);
   const foot = defaultFooter(me);
   const nearby = await sameBuilding({ id: f.lead.id, campaignId: f.lead.campaignId });
+  const [lastCheck] = await db.select({ id: schema.cbaChecks.id, status: schema.cbaChecks.status, result: schema.cbaChecks.result, doneAt: schema.cbaChecks.doneAt })
+    .from(schema.cbaChecks).where(eq(schema.cbaChecks.leadId, f.lead.id)).orderBy(desc(schema.cbaChecks.id)).limit(1);
+  const cbaOnline = (await helperStatus()).cbaOnline;
   return (
     <Shell bottomNav={false}>
     <LeadView
@@ -64,6 +69,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       signoff={{ name: foot.name, cell: foot.cell }}
       waTemplate={me.waMessage ?? null}
       nearby={nearby}
+      lastCheck={lastCheck ? { ...lastCheck, doneAt: lastCheck.doneAt?.toISOString() ?? null, result: lastCheck.result as never } : null}
+      cbaOnline={cbaOnline}
     />
     </Shell>
   );

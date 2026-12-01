@@ -178,6 +178,99 @@ export const notices = pgTable("notices", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("notices_lead_idx").on(t.leadId)]);
 
+// ---------------------------------------------------------------- region directory (registered employers)
+
+/** One upload of a region's directory. The latest "active" one per region is what checks use. */
+export const directoryImports = pgTable("directory_imports", {
+  id: serial("id").primaryKey(),
+  officeId: integer("office_id").notNull().references(() => offices.id),
+  userId: integer("user_id").references(() => users.id),
+  fileName: text("file_name").notNull().default(""),
+  status: text("status").notNull().default("pending"), // pending | active | old
+  total: integer("total").notNull().default(0),
+  added: integer("added").notNull().default(0),
+  removed: integer("removed").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("dir_imports_office_idx").on(t.officeId)]);
+
+export const directoryEntries = pgTable("directory_entries", {
+  id: serial("id").primaryKey(),
+  importId: integer("import_id").notNull().references(() => directoryImports.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  nameKey: text("name_key").notNull().default(""), // lower-case letters/digits only, for searching
+  mainCode: text("main_code").notNull().default(""),
+  subCode: text("sub_code").notNull().default(""),
+  address: text("address").notNull().default(""),
+  city: text("city").notNull().default(""),
+  ips: integer("ips"),
+  extra: jsonb("extra").$type<Record<string, string>>().notNull().default({}),
+}, (t) => [index("dir_entries_import_idx").on(t.importId)]);
+
+// ---------------------------------------------------------------- office PC helper
+
+/** A PC running the Beat App helper (Google Maps search + live CBA on the EOBI network). */
+export const helpers = pgTable("helpers", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  cbaReachable: boolean("cba_reachable").notNull().default(false),
+  busy: text("busy").notNull().default(""),
+  version: text("version").notNull().default(""),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A Lead Finder search. The helper saves its place after every step in `checkpoint`, so it can pause and resume anywhere. */
+export const finderJobs = pgTable("finder_jobs", {
+  id: serial("id").primaryKey(),
+  createdBy: integer("created_by").notNull().references(() => users.id),
+  label: text("label").notNull(),
+  params: jsonb("params").$type<{ center: [number, number]; radius: number; sectors: string[]; mode: string; cba: boolean; details: boolean }>().notNull(),
+  // queued -> running -> done; paused / stopped / error. `wanted` is what the officer asked for: run | pause | stop
+  status: text("status").notNull().default("queued"),
+  wanted: text("wanted").notNull().default("run"),
+  message: text("message").notNull().default(""),
+  progress: jsonb("progress").$type<{ step?: string; done?: number; total?: number; note?: string }>().notNull().default({}),
+  checkpoint: jsonb("checkpoint").$type<Record<string, unknown>>().notNull().default({}),
+  log: jsonb("log").$type<string[]>().notNull().default([]),
+  cbaPending: boolean("cba_pending").notNull().default(false),
+  helperId: integer("helper_id").references(() => helpers.id),
+  heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Places a search found (kept even when rejected, with the reason, so the search can resume). */
+export const finderResults = pgTable("finder_results", {
+  id: serial("id").primaryKey(),
+  jobId: integer("job_id").notNull().references(() => finderJobs.id, { onDelete: "cascade" }),
+  placeId: text("place_id").notNull(),
+  name: text("name").notNull(),
+  sector: text("sector").notNull().default(""),
+  data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}), // everything the helper read
+  rejected: text("rejected").notNull().default(""),
+  cbaStatus: text("cba_status").notNull().default(""),
+  priority: text("priority").notNull().default(""),
+  leadId: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("finder_results_job_place").on(t.jobId, t.placeId)]);
+
+/** A live CBA lookup asked for in the app, done by a helper on the EOBI network. */
+export const cbaChecks = pgTable("cba_checks", {
+  id: serial("id").primaryKey(),
+  leadId: integer("lead_id").references(() => leads.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  address: text("address").notNull().default(""),
+  requestedBy: integer("requested_by").notNull().references(() => users.id),
+  status: text("status").notNull().default("queued"), // queued | running | done | error
+  result: jsonb("result").$type<Record<string, unknown>>(),
+  helperId: integer("helper_id").references(() => helpers.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  doneAt: timestamp("done_at", { withTimezone: true }),
+}, (t) => [index("cba_checks_lead_idx").on(t.leadId)]);
+
 export type Lead = typeof leads.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Office = typeof offices.$inferSelect;

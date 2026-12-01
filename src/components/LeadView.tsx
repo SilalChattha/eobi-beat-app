@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import { Avatar, BackButton, StatusPill } from "./ui";
 import { Live } from "./Live";
 import { QuickLog, short, type Nearby } from "./QuickLog";
+import { RegistrationCard } from "./RegistrationCard";
 import { SendWhatsApp } from "./SendWhatsApp";
 import { NoticeEditor } from "./NoticeEditor";
 import { markSeenAction, updateLeadAction, logActivityAction, flagLeadsAction } from "@/app/actions";
@@ -36,10 +37,11 @@ const display = (field: string, v: string | null) => {
   return v;
 };
 
-export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff, waTemplate, nearby }: {
+export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff, waTemplate, nearby, lastCheck, cbaOnline }: {
   me: { id: number; name: string; color: string }; today: string; lead: Lead; fieldDefs: FieldDef[]; campaignName: string;
   notices: N[]; activities: Act[]; changes: Chg[]; seenAt: string; members: { id: number; name: string; color: string }[];
   office: { name: string; refPrefix: string }; signoff: { name: string; cell: string }; waTemplate: string | null; nearby?: Nearby;
+  lastCheck: Parameters<typeof RegistrationCard>[0]["lastCheck"]; cbaOnline: boolean;
 }) {
   const [sending, setSending] = useState<number | null>(null);
   const [letterEdit, setLetterEdit] = useState<string | null>(null);
@@ -266,6 +268,8 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
             </div>
           ) : nx.reason && !lead.resolvedAt ? <p className="rounded-xl bg-paper px-3 py-2 text-[13px] text-soft">{nx.reason}</p> : null}
         </div>
+
+        <RegistrationCard lead={{ id: lead.id, name: lead.name, address: lead.address, eobiNo: lead.eobiNo }} lastCheck={lastCheck} cbaOnline={cbaOnline} />
 
         {lead.resolvedAt ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border border-line bg-[#F1F3F0] p-3">

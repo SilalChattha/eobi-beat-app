@@ -36,6 +36,13 @@
       "when": 1796112516366,
       "tag": "0004_pin_toggle",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796119536501,
+      "tag": "0005_directory_finder",
+      "breakpoints": true
     }
   ]
 }

@@ -5,3 +5,7 @@ node_modules
 *.tsbuildinfo
 next-env.d.ts
 .vercel
+helper/data/browser_profile/
+helper/data/helper.json
+helper/data/place_cache.json
+helper/**/__pycache__/

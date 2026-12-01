@@ -118,6 +118,23 @@ export default async function Today() {
         <div className="flex flex-col gap-3 lg:hidden">{sinceCard}{mentionCards}</div>
 
         <div className="flex flex-col gap-3">
+          {/* plan the day's visits */}
+          <form action="/plan" className="flex items-center gap-3 rounded-2xl border border-[#BEE8CC] bg-[#F4FBF6] p-3.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white"><Icon name="pin" size={19} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-semibold">Plan my visits</span>
+              <span className="flex items-center gap-1.5 text-[12px] text-soft">
+                <input name="n" type="number" inputMode="numeric" min={1} max={60} defaultValue={10} aria-label="Number of visits" className="h-8 w-14 rounded-lg border border-edge bg-white text-center text-[14px] font-semibold text-ink" />
+                visits, close together
+              </span>
+            </span>
+            <button className="btn btn-primary min-h-10 shrink-0 px-4 text-[14px]">Plan</button>
+          </form>
+          <Link href="/directory" className="flex items-center gap-3 rounded-2xl border border-edge bg-white p-3.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-tint text-brand"><Icon name="shield" size={19} /></span>
+            <span className="min-w-0 flex-1"><span className="block text-[14px] font-semibold">Is it registered?</span><span className="block text-[12px] text-muted">Check a business you've just met</span></span>
+            <Icon name="chevron" size={16} className="-rotate-90 text-muted" />
+          </Link>
           {main ? progressCard(main, true) : (
             <Empty title="No lists yet" body="Import an Excel or CSV list of businesses to start tracking." action={<Link href="/import" className="btn btn-primary mt-2">Import a list</Link>} />
           )}
