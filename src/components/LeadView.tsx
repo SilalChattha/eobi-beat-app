@@ -73,6 +73,10 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
     try {
       const o = JSON.parse(sessionStorage.getItem("beat-open-log") ?? "null") as { id: number; kind: string; at: number } | null;
       if (o && o.id === lead.id && Date.now() - o.at < 60_000) { sessionStorage.removeItem("beat-open-log"); setLogOpen({ kind: o.kind }); }
+      // just issued a notice for this business and chose "Send it on WhatsApp": open that notice's send screen
+      const sn = JSON.parse(sessionStorage.getItem("beat-open-send") ?? "null") as { id: number; at: number } | null;
+      const newest = [...issued].sort((x, y) => y.id - x.id)[0];
+      if (sn && sn.id === lead.id && Date.now() - sn.at < 120_000 && newest) { sessionStorage.removeItem("beat-open-send"); setSending(newest.id); }
     } catch { /* ignore */ }
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [lead.id]);
