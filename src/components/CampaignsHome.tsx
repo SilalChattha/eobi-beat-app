@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "./Icon";
 
 export type CampaignCard = {
-  id: number; name: string; beat: string; total: number; worked: number; letters: number; showcause: number; registered: number;
+  id: number; name: string; beat: string; total: number; worked: number; letters: number; showcause: number; registered: number; contacted: number;
   due: number; unseen: number; sourceFile: string | null; createdAt: string; resolved: number; starred: number;
 };
 
@@ -46,6 +46,13 @@ export function CampaignsHome({ campaigns, totalLeads }: { campaigns: CampaignCa
                 </div>
                 <span className="font-display shrink-0 text-[22px] font-semibold leading-none">{c.total}</span>
               </div>
+              <span role="link" tabIndex={0} onClick={(e) => { e.preventDefault(); e.stopPropagation(); router.push(`/leads?c=${c.id}&filter=contacted`); }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); router.push(`/leads?c=${c.id}&filter=contacted`); } }}
+                className="-my-1 flex items-center gap-2 rounded-lg bg-[#EEF9F1] px-2.5 py-1.5 text-[13px] hover:bg-[#E1F4E7]">
+                <Icon name="check" size={14} strokeWidth={3} className="shrink-0 text-[#0B6B34]" />
+                <span className="min-w-0 flex-1"><b className="font-semibold text-[#0B6B34]">{c.contacted} contacted</b> <span className="text-muted">· {Math.max(0, c.total - c.contacted)} not yet</span></span>
+                <span className="shrink-0 text-[12px] font-semibold text-[#0B6B34]">See them ›</span>
+              </span>
               <div className="flex h-2 gap-0.5 overflow-hidden rounded bg-[#E4E8E3]">
                 {SEG.map((s) => (c[s.key] ? <div key={s.key} style={{ flex: c[s.key], background: s.color }} /> : null))}
                 {notStarted > 0 ? <div style={{ flex: notStarted }} /> : null}

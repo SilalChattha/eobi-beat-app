@@ -86,7 +86,7 @@ export async function createBatch(me: Me, input: BatchInput) {
   if (input.recordOnly) return recordPastLetters(me, input);
   if (input.sign) {
     if (!me.signatureDataUrl) throw new Error("Set up your signature first (Settings → My signature), or generate unsigned.");
-    if (me.pinHash && !(input.pin && (await bcrypt.compare(input.pin, me.pinHash)))) throw new Error("PIN is wrong.");
+    if (me.pinHash && me.pinRequired && !(input.pin && (await bcrypt.compare(input.pin, me.pinHash)))) throw new Error("PIN is wrong.");
   }
   const plan = (await planBatch(me, input.leadIds, input.overrides)).filter((p) => p.type);
   if (!plan.length) throw new Error("None of the selected businesses is due a letter.");

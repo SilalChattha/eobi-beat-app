@@ -35,6 +35,8 @@ export const users = pgTable("users", {
   /** Their own WhatsApp message for sending notices, with {business}, {letter}, {ref}… Empty = the standard one. */
   waMessage: text("wa_message"),
   pinHash: text("pin_hash"),
+  /** Ask for the PIN before notices are signed. Officers can turn this off in Settings. */
+  pinRequired: boolean("pin_required").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("users_email_idx").on(t.email)]);
 

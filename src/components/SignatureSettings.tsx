@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState, useTransition } from "react";
-import { saveSignature } from "@/app/actions";
+import { saveSignature, setPinRequired } from "@/app/actions";
 
 type Member = { id: number; name: string; phone: string };
 
@@ -73,7 +73,7 @@ async function cleanSignature(file: File, strength: number): Promise<string> {
 }
 
 export function SignatureSettings({ initial, team }: {
-  initial: { dataUrl: string | null; width: number; signatoryLine: string; showFooter: boolean; phone: string; hasPin: boolean; footerName: string; footerCell: string };
+  initial: { dataUrl: string | null; width: number; signatoryLine: string; showFooter: boolean; phone: string; hasPin: boolean; pinRequired: boolean; footerName: string; footerCell: string };
   team: Member[];
 }) {
   const [dataUrl, setDataUrl] = useState(initial.dataUrl);
@@ -84,6 +84,9 @@ export function SignatureSettings({ initial, team }: {
   const [footerName, setFooterName] = useState(initial.footerName);
   const [footerCell, setFooterCell] = useState(initial.footerCell);
   const [pin, setPin] = useState("");
+  const [askPin, setAskPin] = useState(initial.pinRequired);
+  const [pinSaving, startPin] = useTransition();
+  const togglePin = () => { const v = !askPin; setAskPin(v); startPin(async () => { await setPinRequired(v); }); };
   const [strength, setStrength] = useState(40);
   const [file, setFile] = useState<File | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -141,6 +144,13 @@ export function SignatureSettings({ initial, team }: {
         <label className="flex flex-col gap-1"><span className="label">Signatory line</span><input className="input" value={line} onChange={(e) => setLine(e.target.value)} /></label>
         <label className="flex flex-col gap-1"><span className="label">My mobile</span><input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="03xx-xxxxxxx" /></label>
         <label className="flex flex-col gap-1"><span className="label">{initial.hasPin ? "Change signing PIN" : "Signing PIN (4–6 digits)"}</span><input className="input" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder={initial.hasPin ? "Leave blank to keep" : "Asked before a batch is signed"} /></label>
+        {initial.hasPin ? (
+          <button onClick={togglePin} disabled={pinSaving} role="switch" aria-checked={askPin} className="flex items-center gap-3 text-left">
+            <span className="flex-1"><span className="block text-[14px] font-semibold">Ask for my PIN when issuing notices</span>
+              <span className="block text-[12px] text-muted">{askPin ? "On: you'll type your PIN before notices are signed." : "Off: notices are signed without asking. Saved."}</span></span>
+            <span className={`flex h-6 w-10 shrink-0 rounded-full p-0.5 ${askPin ? "justify-end bg-brand" : "justify-start bg-[#C9CFC8]"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
+          </button>
+        ) : null}
       </div>
 
       <div className="card flex flex-col gap-3 p-3.5">
@@ -178,7 +188,7 @@ export function SignatureSettings({ initial, team }: {
         </div>
       </div>
 
-      <p className="px-1 text-[12px] text-soft">Only you can sign with this signature. Every notice records whose signature it carries{initial.hasPin || pin ? ", and your PIN is asked before a batch is signed" : ""}.</p>
+      <p className="px-1 text-[12px] text-soft">Only you can sign with this signature. Every notice records whose signature it carries{(initial.hasPin && askPin) || pin ? ", and your PIN is asked before a batch is signed" : ""}.</p>
       {msg ? <p className={`px-1 text-[13px] font-medium ${msg.ok ? "text-brand" : "text-red-700"}`}>{msg.text}</p> : null}
       <button className="btn btn-primary" disabled={pending || busy} onClick={save}>{pending ? "Saving…" : "Save"}</button>
     </div>

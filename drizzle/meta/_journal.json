@@ -29,6 +29,13 @@
       "when": 1796079127203,
       "tag": "0003_wa_message",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796112516366,
+      "tag": "0004_pin_toggle",
+      "breakpoints": true
     }
   ]
 }

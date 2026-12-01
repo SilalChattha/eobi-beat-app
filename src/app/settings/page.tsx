@@ -18,7 +18,7 @@ export default async function Settings() {
         team={team}
         initial={{
           dataUrl: me.signatureDataUrl, width: me.signatureWidth, signatoryLine: me.signatoryLine, showFooter: me.showFooter,
-          phone: me.phone ?? "", hasPin: !!me.pinHash, footerName: me.footerName ?? me.name, footerCell: me.footerCell ?? me.phone ?? "",
+          phone: me.phone ?? "", hasPin: !!me.pinHash, pinRequired: me.pinRequired, footerName: me.footerName ?? me.name, footerCell: me.footerCell ?? me.phone ?? "",
         }}
       />
       <WaMessageSettings initial={me.waMessage ?? null} />

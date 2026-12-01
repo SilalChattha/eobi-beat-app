@@ -7,7 +7,7 @@ import { CampaignTitle } from "./CampaignTitle";
 import { BulkFlags } from "./BulkFlags";
 import { nextLetter, type NoticeLite } from "@/lib/letters";
 import { letterOf } from "@/lib/constants";
-import { daysBetween, niceDate } from "@/lib/dates";
+import { daysBetween, niceDate, timeAgo } from "@/lib/dates";
 import { floorLabel, NO_AREA, placeList } from "@/lib/places";
 
 const TITLES: Record<string, string> = { due: "Letters due", unseen: "New from team", followup: "Follow-ups due" };
@@ -18,7 +18,10 @@ type Row = {
   id: number; name: string; address: string; location: string; area: string; phones: string; status: string;
   nextFollowUp: string | null; campaignId: number | null; contactPerson: string; eobiNo: string; rowIndex: number;
   starred: boolean; resolved: boolean; planB: boolean; insuredPersons: number | null;
+  lastContact: { at: string; kind: string; by: number | null } | null; contactedBy: number[];
 };
+
+const CONTACT_WORD: Record<string, string> = { call_out: "Called", call_in: "They called", visit: "Visited", whatsapp: "WhatsApp", info: "Info received" };
 
 type GroupBy = "building" | "area" | "none";
 type Sub = { key: string; label: string; rows: number[] };
@@ -27,6 +30,8 @@ type Group = { key: string; title: string; sub: string; ids: number[]; subs: Sub
 const FILTERS: { key: string; label: string }[] = [
   { key: "all", label: "All" },
   { key: "starred", label: "★ Starred" },
+  { key: "contacted", label: "Contacted" },
+  { key: "uncontacted", label: "Not contacted" },
   { key: "planb", label: "Plan B" },
   { key: "due", label: "Letter due" },
   { key: "unseen", label: "New from team" },
@@ -39,10 +44,14 @@ const FILTERS: { key: string; label: string }[] = [
   { key: "resolved", label: "Resolved" },
 ];
 
-export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initialQ, initialFilter, today }: {
+export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initialQ, initialFilter, today, me, people }: {
   leads: Row[]; notices: (NoticeLite & { leadId: number })[]; unseen: number[]; campaigns: { id: number; name: string }[];
   campaignId: number | null; initialQ: string; initialFilter: string; today: string;
+  me: number; people: { id: number; name: string; color: string }[];
 }) {
+  const person = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  // "Contacted" can be narrowed to the ones I contacted myself
+  const [mine, setMine] = useState(false);
   const [q, setQ] = useState(initialQ);
   const [filter, setFilter] = useState(initialFilter);
   const [sel, setSel] = useState<Set<number>>(new Set());
@@ -90,6 +99,8 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
       switch (filter) {
         case "starred": return l.starred;
         case "planb": return l.planB;
+        case "contacted": return !!l.lastContact && (!mine || (l.contactedBy ?? []).map(Number).includes(me));
+        case "uncontacted": return !l.lastContact;
         case "due": return l.letterDue;
         case "unseen": return l.unseen;
         case "followup": return !!l.nextFollowUp && l.nextFollowUp <= today;
@@ -112,7 +123,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         || Number(!pa.building) - Number(!pb.building) || (counts.b.get(pb.building) ?? 0) - (counts.b.get(pa.building) ?? 0) || pa.building.localeCompare(pb.building)
         || pa.sort - pb.sort || a.name.localeCompare(b.name);
     });
-  }, [enriched, q, filter, today, places, groupBy, counts]);
+  }, [enriched, q, filter, today, places, groupBy, counts, mine, me]);
 
   /** Building mode: building → floors. Area mode: vicinity → buildings. Businesses outside a building group by vicinity. */
   const groupList = useMemo<Group[]>(() => {
@@ -210,6 +221,15 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
                     {unitChip(l.id)}
                     <span className="truncate">{l.address || l.area}</span>
                   </span>
+                  {l.lastContact ? (() => {
+                    const by = l.lastContact.by ? person.get(l.lastContact.by) : null;
+                    return (
+                      <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] font-semibold text-[#0B6B34]">
+                        <Icon name="check" size={11} strokeWidth={3} className="shrink-0" />
+                        <span className="truncate">{CONTACT_WORD[l.lastContact.kind] ?? "Contacted"} · {timeAgo(l.lastContact.at)}{by ? <> · <span style={{ color: by.color }}>{by.id === me ? "you" : by.name.split(" ")[0]}</span></> : null}</span>
+                      </span>
+                    );
+                  })() : null}
                 </span>
                 <span className="hidden min-w-0 truncate text-[13px] text-soft lg:block">{[places.get(l.id)?.building, places.get(l.id)?.vicinity].filter(Boolean).join(" · ") || "—"}{l.insuredPersons != null ? <span className="ml-1.5 text-[11px] text-muted">· {l.insuredPersons} IPs</span> : null}</span>
                 <span className="hidden min-w-0 lg:block">
@@ -260,7 +280,9 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
           {FILTERS.map((f) => {
             const count = f.key === "due" ? enriched.filter((l) => l.letterDue).length : f.key === "unseen" ? unseen.length
               : f.key === "starred" ? enriched.filter((l) => l.starred && !l.resolved).length
-              : f.key === "planb" ? enriched.filter((l) => l.planB && !l.resolved).length : f.key === "resolved" ? enriched.filter((l) => l.resolved).length : null;
+              : f.key === "planb" ? enriched.filter((l) => l.planB && !l.resolved).length
+              : f.key === "contacted" ? enriched.filter((l) => l.lastContact && !l.resolved).length
+              : f.key === "uncontacted" ? enriched.filter((l) => !l.lastContact && !l.resolved).length : f.key === "resolved" ? enriched.filter((l) => l.resolved).length : null;
             return (
               <button key={f.key} onClick={() => setFilter(f.key)} className={`chip shrink-0 whitespace-nowrap ${filter === f.key ? "chip-on" : ""}`}>
                 {f.label}{count ? ` · ${count}` : ""}
@@ -270,6 +292,16 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         </div>
       </div>
 
+      {filter === "contacted" ? (
+        <div className="mx-5 mb-2 flex items-center gap-2 lg:mx-0">
+          <span className="text-[12px] font-semibold text-muted">Contacted by</span>
+          <div role="radiogroup" aria-label="Contacted by" className="flex rounded-lg bg-[#E9ECE8] p-0.5">
+            {([[false, "Anyone"], [true, "Me"]] as const).map(([k, l]) => (
+              <button key={l} role="radio" aria-checked={mine === k} onClick={() => setMine(k)} className={`min-h-8 rounded-md px-3 text-[12px] font-semibold ${mine === k ? "bg-white text-ink shadow-sm" : "text-soft"}`}>{l}</button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="mx-5 mb-2 flex items-center gap-2 lg:mx-0">
         <span className="text-[12px] font-semibold text-muted">Group by</span>
         <div role="radiogroup" aria-label="Group by" className="flex rounded-lg bg-[#E9ECE8] p-0.5">

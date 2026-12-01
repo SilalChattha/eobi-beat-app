@@ -352,3 +352,11 @@ export async function saveWaMessage(text: string) {
   revalidatePath("/settings");
   return { ok: true };
 }
+
+/** Turn the PIN check before signing notices on or off (saved straight away). */
+export async function setPinRequired(on: boolean) {
+  const me = await requireMe();
+  await db.update(users).set({ pinRequired: on }).where(eq(users.id, me.id));
+  revalidatePath("/settings");
+  return { ok: true };
+}

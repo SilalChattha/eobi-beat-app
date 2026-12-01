@@ -23,7 +23,7 @@ export default async function NewBatch({ searchParams }: { searchParams: Promise
       nextRef={office?.nextRef ?? 1}
       refPrefix={office?.refPrefix ?? ""}
       officeName={office?.name ?? (regions.length > 1 ? `${regions.length} regions selected — make one batch per region` : "No region")}
-      me={{ hasSignature: !!me.signatureDataUrl, hasPin: !!me.pinHash, footerName: foot.name, footerCell: foot.cell, showFooter: me.showFooter }}
+      me={{ hasSignature: !!me.signatureDataUrl, hasPin: !!me.pinHash && me.pinRequired, footerName: foot.name, footerCell: foot.cell, showFooter: me.showFooter }}
       team={team}
     />
     </Shell>
