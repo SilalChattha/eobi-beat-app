@@ -5,13 +5,13 @@ import { useRouter } from "next/navigation";
 import { Icon } from "./Icon";
 import { Avatar, BackButton, StatusPill } from "./ui";
 import { Live } from "./Live";
-import { QuickLog } from "./QuickLog";
+import { QuickLog, short, type Nearby } from "./QuickLog";
 import { SendWhatsApp } from "./SendWhatsApp";
 import { NoticeEditor } from "./NoticeEditor";
 import { markSeenAction, updateLeadAction, logActivityAction, flagLeadsAction } from "@/app/actions";
 import { ACTIVITY_KINDS, LETTERS, STATUSES, fieldLabel, statusOf, letterOf } from "@/lib/constants";
 import { chain, nextLetter } from "@/lib/letters";
-import { addDays, daysBetween, dmy, timeAgo } from "@/lib/dates";
+import { addDays, daysBetween, dmy, niceDate, timeAgo } from "@/lib/dates";
 import { newClientId, queueLog } from "@/lib/outbox";
 import type { FieldDef } from "@/db/schema";
 
@@ -24,6 +24,7 @@ type Act = { id: number; kind: string; outcome: string; note: string; categories
 type Chg = { id: number; field: string; oldValue: string | null; newValue: string | null; userId: number | null; userName: string; userColor: string; at: string };
 type N = { id: number; type: string; refNo: string; issueDate: string; voided: boolean; batchId: number | null };
 
+const CONTACT_WORD: Record<string, string> = { call_out: "Called", call_in: "They called", visit: "Visited", whatsapp: "WhatsApp", info: "Info received" };
 const ACTION = "flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-1 rounded-[14px] px-0.5 py-2 text-center text-[11px] font-semibold leading-tight tracking-tight";
 const firstPhone = (p: string) => p.split(/[,/;]/)[0].replace(/[^\d+]/g, "");
 const waNumber = (p: string) => { const d = firstPhone(p).replace(/\D/g, ""); return d.startsWith("0") ? "92" + d.slice(1) : d; };
@@ -35,16 +36,17 @@ const display = (field: string, v: string | null) => {
   return v;
 };
 
-export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff, waTemplate }: {
+export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff, waTemplate, nearby }: {
   me: { id: number; name: string; color: string }; today: string; lead: Lead; fieldDefs: FieldDef[]; campaignName: string;
   notices: N[]; activities: Act[]; changes: Chg[]; seenAt: string; members: { id: number; name: string; color: string }[];
-  office: { name: string; refPrefix: string }; signoff: { name: string; cell: string }; waTemplate: string | null;
+  office: { name: string; refPrefix: string }; signoff: { name: string; cell: string }; waTemplate: string | null; nearby?: Nearby;
 }) {
   const [sending, setSending] = useState<number | null>(null);
   const [letterEdit, setLetterEdit] = useState<string | null>(null);
   const issued = notices.filter((x) => !x.voided);
   const router = useRouter();
   const [logOpen, setLogOpen] = useState<null | { kind: string }>(null);
+  const lastContact = useMemo(() => activities.filter((a) => a.kind in CONTACT_WORD).sort((a, b) => b.at.localeCompare(a.at))[0], [activities]);
   const [openField, setOpenField] = useState<string | null>(null);
   const [historyBy, setHistoryBy] = useState<number | "all">("all");
   const [pending, start] = useTransition();
@@ -65,6 +67,11 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
     };
     document.addEventListener("visibilitychange", onVis);
     onVis();
+    // arriving from "Go next" after logging the previous business: open the log straight away
+    try {
+      const o = JSON.parse(sessionStorage.getItem("beat-open-log") ?? "null") as { id: number; kind: string; at: number } | null;
+      if (o && o.id === lead.id && Date.now() - o.at < 60_000) { sessionStorage.removeItem("beat-open-log"); setLogOpen({ kind: o.kind }); }
+    } catch { /* ignore */ }
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [lead.id]);
 
@@ -169,15 +176,34 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           <p className="mt-1 break-words text-[13px] leading-snug text-muted">{lead.address || [lead.location, lead.area].filter(Boolean).join(", ")}</p>
           {campaignName ? <p className="mt-0.5 text-[12px] text-muted">{campaignName}</p> : null}
         </div>
-        <div className="grid grid-cols-4 gap-2 lg:max-w-lg">
-          {lead.phones ? (
-            <a href={`tel:${firstPhone(lead.phones)}`} onClick={call} className={`${ACTION} bg-brand text-white`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Call</span></a>
+        {/* the main thing in the field: log what happened. Call / WhatsApp / Map sit underneath */}
+        <div className="flex flex-col gap-2 lg:max-w-lg">
+          <button onClick={() => setLogOpen({ kind: "visit" })} className="btn btn-primary min-h-[54px] gap-2.5 text-[16px]">
+            <Icon name="edit" size={19} />Log visit or call
+          </button>
+          <div className="grid grid-cols-3 gap-2">
+            {lead.phones ? (
+              <a href={`tel:${firstPhone(lead.phones)}`} onClick={call} className={`${ACTION} border border-edge bg-white`}><Icon name="phone" size={18} className="text-brand" /><span className="max-w-full truncate">Call</span></a>
+            ) : (
+              <button onClick={() => { setOpenField("phones"); setTimeout(() => document.getElementById("field-phones")?.scrollIntoView({ block: "center", behavior: "smooth" }), 50); }} className={`${ACTION} border border-dashed border-edge bg-white text-muted`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Add phone</span></button>
+            )}
+            <a href={lead.phones ? `https://wa.me/${waNumber(lead.phones)}` : undefined} target="_blank" rel="noreferrer" aria-disabled={!lead.phones} className={`${ACTION} border border-edge bg-white ${lead.phones ? "text-ink" : "pointer-events-none text-muted opacity-60"}`}><Icon name="whatsapp" size={18} className="text-brand" /><span className="max-w-full truncate">WhatsApp</span></a>
+            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lead.name} ${lead.address || lead.location} Lahore`)}`} target="_blank" rel="noreferrer" className={`${ACTION} border border-edge bg-white`}><Icon name="pin" size={18} className="text-brand" /><span className="max-w-full truncate">Map</span></a>
+          </div>
+          {/* where things stand: the last contact and the next follow-up */}
+          {lastContact ? (
+            <button onClick={() => { setTab("activity"); setTimeout(() => document.getElementById("history")?.scrollIntoView({ behavior: "smooth" }), 50); }}
+              className="flex items-start gap-2.5 rounded-xl border border-line bg-white px-3 py-2.5 text-left">
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#DCF5E5] text-[#0B6B34]"><Icon name="check" size={13} strokeWidth={3} /></span>
+              <span className="min-w-0 flex-1 text-[13px] leading-snug">
+                <span className="block"><b className="font-semibold">{CONTACT_WORD[lastContact.kind] ?? "Contacted"}</b> <span className="text-muted">· {timeAgo(lastContact.at)} · <span style={{ color: lastContact.userColor }}>{lastContact.userId === me.id ? "you" : lastContact.userName.split(" ")[0]}</span></span></span>
+                {lastContact.categories.length ? <span className="block truncate text-soft">{lastContact.categories.map(short).join(" · ")}</span> : lastContact.note ? <span className="block truncate text-soft">{lastContact.note}</span> : null}
+              </span>
+              {lead.nextFollowUp ? <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold ${lead.nextFollowUp <= today ? "bg-[#FFF1D6] text-[#7A4300]" : "bg-paper text-soft"}`}>Follow up {niceDate(lead.nextFollowUp)}</span> : null}
+            </button>
           ) : (
-            <button onClick={() => { setOpenField("phones"); setTimeout(() => document.getElementById("field-phones")?.scrollIntoView({ block: "center", behavior: "smooth" }), 50); }} className={`${ACTION} border border-dashed border-edge bg-white text-muted`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Add phone</span></button>
+            <p className="rounded-xl border border-dashed border-edge px-3 py-2 text-center text-[13px] text-muted">Not contacted yet</p>
           )}
-          <a href={lead.phones ? `https://wa.me/${waNumber(lead.phones)}` : undefined} target="_blank" rel="noreferrer" aria-disabled={!lead.phones} className={`${ACTION} border border-edge bg-white ${lead.phones ? "text-ink" : "pointer-events-none text-muted opacity-60"}`}><Icon name="whatsapp" size={18} className="text-brand" /><span className="max-w-full truncate">WhatsApp</span></a>
-          <button onClick={() => setLogOpen({ kind: "visit" })} className={`${ACTION} border border-edge bg-white`}><Icon name="edit" size={18} className="text-brand" /><span className="max-w-full truncate">Log</span></button>
-          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lead.name} ${lead.address || lead.location} Lahore`)}`} target="_blank" rel="noreferrer" className={`${ACTION} border border-edge bg-white`}><Icon name="pin" size={18} className="text-brand" /><span className="max-w-full truncate">Map</span></a>
         </div>
 
         {/* notices: what's been sent (each with its own WhatsApp button), then the next one to issue */}
@@ -288,7 +314,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
       </div>
 
       {/* history */}
-      <div className="flex flex-col gap-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:pr-1">
+      <div id="history" className="flex scroll-mt-4 flex-col gap-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:pr-1">
         {tab === "notes" ? <div className="hidden lg:block">{composer("inline")}</div> : null}
         <div role="tablist" aria-label="Notes and history" className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-[#E9ECE8] p-1 lg:mt-0">
           {([["notes", "Notes"], ["activity", "Activity"], ["changes", "Changes"]] as const).map(([k, l]) => {
@@ -351,7 +377,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           today={today} refPrefix={office.refPrefix} onClose={(changed) => { setLetterEdit(null); if (changed) router.refresh(); }} />
       ) : null}
       {sending ? <SendWhatsApp lead={{ id: lead.id, name: lead.name, phones: lead.phones }} notices={issued.filter((x) => x.id === sending)} office={office} signoff={signoff} template={waTemplate} onClose={() => { setSending(null); router.refresh(); }} /> : null}
-      {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons }} today={today} initialKind={logOpen.kind} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
+      {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons, contactPerson: lead.contactPerson }} today={today} initialKind={logOpen.kind} nearby={nearby} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
     </div>
   );
 }

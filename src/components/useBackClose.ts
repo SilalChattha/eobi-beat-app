@@ -12,12 +12,14 @@ export function useBackClose(onClose: () => void) {
   useEffect(() => {
     const id = `sheet-${Math.random().toString(36).slice(2)}`;
     window.history.pushState({ ...(window.history.state ?? {}), __sheet: id }, "");
+    const at = window.location.pathname;
     let closedByBack = false;
     const onPop = () => { closedByBack = true; closeRef.current(); };
     window.addEventListener("popstate", onPop);
     return () => {
       window.removeEventListener("popstate", onPop);
-      if (!closedByBack && window.history.state?.__sheet === id) window.history.back();
+      // our entry is still on top if it's still marked, or if we're on the same page (a refresh can wipe the mark)
+      if (!closedByBack && (window.history.state?.__sheet === id || window.location.pathname === at)) window.history.back();
     };
   }, []);
 }

@@ -4,6 +4,31 @@ import { defaultFooter, leadFile, officesForLeads } from "@/lib/server";
 import { LeadView } from "@/components/LeadView";
 import { todayPK } from "@/lib/dates";
 import { Shell } from "@/components/AppShell";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { floorLabel, placeList } from "@/lib/places";
+
+/** Businesses in the same building (same list) not contacted yet, nearest floor/suite after this one first. */
+async function sameBuilding(lead: { id: number; campaignId: number | null }) {
+  if (!lead.campaignId) return { building: "", next: [] as { id: number; name: string; where: string }[] };
+  const rows = await db.select({ id: schema.leads.id, name: schema.leads.name, address: schema.leads.address, location: schema.leads.location, area: schema.leads.area })
+    .from(schema.leads).where(and(eq(schema.leads.campaignId, lead.campaignId), isNull(schema.leads.resolvedAt)));
+  const places = placeList(rows);
+  const me = places.get(lead.id);
+  if (!me?.building) return { building: "", next: [] };
+  const peers = rows.filter((r) => r.id !== lead.id && places.get(r.id)!.building === me.building);
+  if (!peers.length) return { building: me.building, next: [] };
+  const done = new Set((await db.selectDistinct({ id: schema.activities.leadId }).from(schema.activities)
+    .where(and(inArray(schema.activities.leadId, peers.map((p) => p.id)), sql`${schema.activities.kind} in ('call_out','call_in','visit','whatsapp','info')`))).map((r) => r.id));
+  const todo = peers.filter((p) => !done.has(p.id)).sort((a, b) => places.get(a.id)!.sort - places.get(b.id)!.sort || a.name.localeCompare(b.name));
+  // carry on upwards from this floor, then wrap round to the floors below
+  const after = todo.filter((p) => places.get(p.id)!.sort >= me.sort);
+  const ordered = [...after, ...todo.filter((p) => places.get(p.id)!.sort < me.sort)];
+  return {
+    building: me.building, left: todo.length,
+    next: ordered.slice(0, 3).map((p) => { const u = places.get(p.id)!; return { id: p.id, name: p.name, where: [u.floor !== null ? floorLabel(u.floor) : "", u.suite ? `#${u.suite}` : ""].filter(Boolean).join(" · ") }; }),
+  };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +40,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const iso = (d: Date) => d.toISOString();
   const [office] = await officesForLeads([f.lead.id]);
   const foot = defaultFooter(me);
+  const nearby = await sameBuilding({ id: f.lead.id, campaignId: f.lead.campaignId });
   return (
     <Shell bottomNav={false}>
     <LeadView
@@ -37,6 +63,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       office={office ? { name: office.name, refPrefix: office.refPrefix } : { name: "", refPrefix: "" }}
       signoff={{ name: foot.name, cell: foot.cell }}
       waTemplate={me.waMessage ?? null}
+      nearby={nearby}
     />
     </Shell>
   );
