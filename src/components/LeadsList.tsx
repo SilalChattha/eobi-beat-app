@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { cameBack } from "./NavDepth";
 import Link from "next/link";
 import { Icon } from "./Icon";
 import { StatusPill } from "./ui";
@@ -72,7 +73,6 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
     return { b, v, a };
   }, [places]);
   const [groupBy, setGroupByState] = useState<GroupBy>("building");
-  useEffect(() => { try { const g = localStorage.getItem("beat-groupby") as GroupBy | null; if (g) setGroupByState(g); } catch {} }, []);
   const setGroupBy = (g: GroupBy) => { setGroupByState(g); try { localStorage.setItem("beat-groupby", g); } catch {} };
 
   const enriched = useMemo(() => leads.map((l) => {
@@ -160,7 +160,66 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
   // show a page at a time: cut the grouped list after `limit` rows
   // closed groups/floors, remembered per grouping; everything opens while searching
   const [closed, setClosedState] = useState<Set<string>>(new Set());
-  useEffect(() => { try { setClosedState(new Set(JSON.parse(localStorage.getItem("beat-closed") || "[]"))); } catch {} }, []);
+
+  /*
+   * Coming back to this list keeps your place: the search, filter, "contacted by me", rows shown and scroll
+   * position are kept per list for this session, and restored only after the list has its grouping and
+   * closed groups, so the page is the same height as when you left. Opening a list afresh starts at the top.
+   */
+  const viewKey = useRef("");
+  const [ready, setReady] = useState(false);
+  const scrollTo = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    viewKey.current = `beat-view:${window.location.pathname}${window.location.search}`;
+    try {
+      const g = localStorage.getItem("beat-groupby") as GroupBy | null;
+      if (g) setGroupByState(g);
+      setClosedState(new Set(JSON.parse(localStorage.getItem("beat-closed") || "[]")));
+      const v = JSON.parse(sessionStorage.getItem(viewKey.current) ?? "null") as { q: string; filter: string; mine: boolean; limit: number; y: number } | null;
+      if (v && cameBack()) {
+        setQ(v.q); setFilter(v.filter); setMine(v.mine); setLimit(Math.max(250, v.limit)); scrollTo.current = v.y;
+      }
+    } catch { /* storage unavailable */ }
+    setReady(true);
+  }, []);
+  // put the scroll back once the restored list is on screen (waiting for it to be tall enough)
+  useEffect(() => {
+    if (!ready || scrollTo.current === null) return;
+    const y = scrollTo.current;
+    scrollTo.current = null;
+    // the browser and the router may also try to set the scroll as the page comes back; hold ours for a
+    // moment (re-applying it if something moves it), and let go the moment the officer touches or scrolls
+    let stop = false;
+    const until = Date.now() + 1500;
+    const release = () => { stop = true; };
+    const opts = { passive: true, once: true } as const;
+    window.addEventListener("touchstart", release, opts);
+    window.addEventListener("wheel", release, opts);
+    window.addEventListener("keydown", release, { once: true });
+    const go = () => {
+      if (stop) return;
+      if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y);
+      if (Date.now() < until) requestAnimationFrame(go);
+    };
+    requestAnimationFrame(go);
+    return () => { stop = true; window.removeEventListener("touchstart", release); window.removeEventListener("wheel", release); window.removeEventListener("keydown", release); };
+  }, [ready]);
+  // remember where we are (on scroll, and when anything that changes the list changes)
+  const latest = useRef({ q, filter, mine, limit });
+  latest.current = { q, filter, mine, limit };
+  useEffect(() => {
+    if (!ready) return;
+    let t = 0;
+    // only while this list is the page showing (leaving it scrolls the next page to the top: don't keep that)
+    const save = () => {
+      if (`beat-view:${window.location.pathname}${window.location.search}` !== viewKey.current) return;
+      try { sessionStorage.setItem(viewKey.current, JSON.stringify({ ...latest.current, y: Math.round(window.scrollY) })); } catch { /* full */ }
+    };
+    const onScroll = () => { if (!t) t = window.setTimeout(() => { t = 0; save(); }, 200); };
+    save();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => { window.removeEventListener("scroll", onScroll); if (t) clearTimeout(t); save(); };
+  }, [ready, q, filter, mine, limit]);
   const saveClosed = (n: Set<string>) => { setClosedState(n); try { localStorage.setItem("beat-closed", JSON.stringify([...n].slice(-500))); } catch {} };
   const ck = (k: string) => `${groupBy}|${k}`;
   const searching = q.trim().length > 0;
