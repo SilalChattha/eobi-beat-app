@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useEffect, useState, useTransition } from "react";
-import { createBeat, createInvite, createRegion, renameBeat, updateOffice, updateOfficer } from "@/app/actions";
+import { createBeat, createInvite, createRegion, createResetLink, renameBeat, updateOffice, updateOfficer } from "@/app/actions";
 import type { Office } from "@/db/schema";
 import { Avatar } from "./ui";
 import { Icon } from "./Icon";
@@ -175,6 +175,7 @@ export function OfficerRow({ officer, beatIds, regions, beats, isMe }: {
             })}
             {f.role === "admin" ? <p className="text-[11px] text-muted">Admins can see every region; beats here only decide whose team view they appear in.</p> : null}
           </div>
+          {!isMe ? <ResetLink userId={officer.id} name={officer.name} /> : null}
           {msg && !msg.ok ? <p className="text-sm text-red-700">{msg.text}</p> : null}
           <div className="flex gap-2">
             <button className="btn btn-ghost" onClick={() => { setF({ ...officer, beatIds }); setOpen(false); }}>Cancel</button>
@@ -182,6 +183,46 @@ export function OfficerRow({ officer, beatIds, regions, beats, isMe }: {
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** For an officer who forgot their password: a one-time link to choose a new one, to send them. */
+function ResetLink({ userId, name }: { userId: number; name: string }) {
+  const [link, setLink] = useState<{ url: string; phone: string } | null>(null);
+  const [err, setErr] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [pending, start] = useTransition();
+  const make = () => start(async () => {
+    const r = await createResetLink(userId);
+    if ("error" in r && r.error) { setErr(r.error); return; }
+    if ("token" in r && r.token) setLink({ url: `${window.location.origin}/invite/${r.token}`, phone: r.phone });
+  });
+  const wa = link ? (() => {
+    const d = link.phone.replace(/\D/g, "");
+    const num = d.startsWith("92") ? d : d.startsWith("0") ? "92" + d.slice(1) : d;
+    const text = `Assalam-o-Alaikum ${name.split(" ")[0]}, here is your link to set a new Beat App password (works once, for 2 days): ${link.url}`;
+    return `https://wa.me/${num.length >= 11 ? num : ""}?text=${encodeURIComponent(text)}`;
+  })() : "";
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-white p-3">
+      <span className="flex items-center gap-1.5 text-[13px] font-semibold"><Icon name="lock" size={15} className="text-brand" />Forgot their password?</span>
+      {link ? (
+        <>
+          <code className="break-all rounded-lg bg-paper px-2.5 py-2 text-[12px]">{link.url}</code>
+          <div className="flex gap-2">
+            <button onClick={() => { void navigator.clipboard.writeText(link.url); setCopied(true); }} className="btn btn-ghost min-h-10 flex-1 text-[13px]">{copied ? "Copied" : "Copy link"}</button>
+            <a href={wa} target="_blank" rel="noreferrer" className="btn min-h-10 flex-1 gap-1.5 bg-[#25D366] text-[13px] text-[#073B1F]"><Icon name="whatsapp" size={15} />Send on WhatsApp</a>
+          </div>
+          <span className="text-[11px] text-muted">Works once, for 2 days. Their old password works until they use it.</span>
+        </>
+      ) : (
+        <>
+          <span className="text-[12px] text-muted">Make a one-time link for {name.split(" ")[0]} to choose a new password.</span>
+          <button onClick={make} disabled={pending} className="btn btn-ghost min-h-10 self-start text-[13px]">{pending ? "Making…" : "Make a password reset link"}</button>
+          {err ? <span className="text-[12px] text-red-700">{err}</span> : null}
+        </>
+      )}
     </div>
   );
 }

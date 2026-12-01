@@ -1,4 +1,4 @@
-import { asc, desc } from "drizzle-orm";
+import { asc, desc, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/session";
 import { Shell } from "@/components/AppShell";
@@ -14,7 +14,7 @@ export default async function Admin() {
     db.select().from(schema.beats).orderBy(asc(schema.beats.name)),
     db.select().from(schema.users).orderBy(asc(schema.users.name)),
     db.select().from(schema.beatMembers),
-    db.select().from(schema.invites).orderBy(desc(schema.invites.expiresAt)).limit(20),
+    db.select().from(schema.invites).where(ne(schema.invites.role, "reset")).orderBy(desc(schema.invites.expiresAt)).limit(20),
   ]);
   const regions = offices.map((o) => ({ id: o.id, name: o.name, code: o.code }));
   const beatList = beats.map((b) => ({ id: b.id, name: b.name, officeId: b.officeId }));

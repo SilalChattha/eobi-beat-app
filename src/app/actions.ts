@@ -2,7 +2,7 @@
 
 import bcrypt from "bcryptjs";
 import { randomBytes } from "crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -21,7 +21,10 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const email = String(form.get("email") || "").trim().toLowerCase();
   const password = String(form.get("password") || "");
   const [u] = await db.select().from(users).where(eq(users.email, email));
-  if (!u || !(await bcrypt.compare(password, u.passwordHash))) return { error: "Email or password is wrong." };
+  if (!u || !(await bcrypt.compare(password, u.passwordHash))) {
+    await new Promise((r) => setTimeout(r, 700)); // slows down guessing
+    return { error: "That email and password don't match. Check them and try again." };
+  }
   await createSession(u.id);
   redirect("/");
 }
@@ -61,8 +64,16 @@ export async function acceptInvite(_: FormState, form: FormData): Promise<FormSt
   const phone = String(form.get("phone") || "").trim();
   if (password.length < 8) return { error: "Password must be at least 8 characters." };
   const [inv] = await db.select().from(invites).where(eq(invites.token, token));
-  if (!inv || inv.usedAt || inv.expiresAt < new Date()) return { error: "This invite link has expired or was already used. Ask for a new one." };
+  if (!inv || inv.usedAt || inv.expiresAt < new Date()) return { error: "This link has expired or was already used. Ask your admin for a new one." };
   const [existing] = await db.select().from(users).where(eq(users.email, inv.email));
+  // a password-reset link (made by an admin for an existing officer)
+  if (inv.role === "reset") {
+    if (!existing) return { error: "This account no longer exists." };
+    await db.update(users).set({ passwordHash: await bcrypt.hash(password, 10) }).where(eq(users.id, existing.id));
+    await db.update(invites).set({ usedAt: new Date() }).where(eq(invites.token, token));
+    await createSession(existing.id);
+    redirect("/");
+  }
   if (existing) return { error: "An account with this email already exists. Sign in instead." };
   const [inviter] = await db.select().from(users).where(eq(users.id, inv.createdBy));
   const [beat] = inv.beatId ? await db.select().from(beats).where(eq(beats.id, inv.beatId)) : [];
@@ -78,6 +89,17 @@ export async function acceptInvite(_: FormState, form: FormData): Promise<FormSt
 }
 
 /* ---------------- admin ---------------- */
+
+/** A one-time link (2 days) an officer uses to choose a new password. Any earlier unused reset link stops working. */
+export async function createResetLink(userId: number) {
+  const me = await requireAdmin();
+  const [u] = await db.select().from(users).where(eq(users.id, userId));
+  if (!u) return { error: "Officer not found." };
+  await db.delete(invites).where(and(eq(invites.email, u.email), eq(invites.role, "reset"), isNull(invites.usedAt)));
+  const token = randomBytes(18).toString("base64url");
+  await db.insert(invites).values({ token, email: u.email, name: u.name, role: "reset", createdBy: me.id, expiresAt: new Date(Date.now() + 2 * 86400000) });
+  return { token, phone: u.phone ?? "" };
+}
 
 export async function createInvite(_: FormState, form: FormData): Promise<FormState> {
   const me = await requireAdmin();
