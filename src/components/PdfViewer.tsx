@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { safePdfName } from "@/lib/fileName";
 import { useRouter } from "next/navigation";
 import { Icon } from "./Icon";
 import { canGoBack } from "./NavDepth";
@@ -28,7 +29,7 @@ export function PdfViewer({ src, name, back }: { src: string; name: string; back
         const res = await fetch(src);
         if (!res.ok) throw new Error((await res.text()).slice(0, 200) || `Couldn't open the PDF (${res.status})`);
         const blob = await res.blob();
-        const f = new File([blob], name.endsWith(".pdf") ? name : `${name}.pdf`, { type: "application/pdf" });
+        const f = new File([blob], safePdfName(name), { type: "application/pdf" });
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
         const d = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;

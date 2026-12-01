@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { safePdfName } from "@/lib/fileName";
 import { logWhatsAppSend, saveWaMessage } from "@/app/actions";
 import { DEFAULT_WA, fillWa, toTemplate, type WaValues } from "@/lib/waMessage";
 import Link from "next/link";
@@ -89,7 +90,7 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
     fetch(`/api/notices/letter/${n.id}`, { cache: "no-store" }).then(async (r) => {
       if (!r.ok) throw new Error(`${r.status}`);
       const blob = await r.blob();
-      const name = `EOBI ${label} ${n.refNo} - ${lead.name}`.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 110) + ".pdf";
+      const name = safePdfName(`EOBI ${label} ${n.refNo} - ${lead.name}`);
       if (!stop) setFile(new File([blob], name, { type: "application/pdf" }));
     }).catch((e) => !stop && setLoadErr(`Couldn't prepare the PDF${(e as Error).message ? ` (${(e as Error).message})` : ""}. Check your connection.`));
     return () => { stop = true; };

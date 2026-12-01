@@ -1,4 +1,5 @@
 import "server-only";
+import { safePdfName } from "./fileName";
 import bcrypt from "bcryptjs";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
@@ -184,7 +185,7 @@ export async function noticeLetter(noticeId: number) {
 /** File name a recipient sees, e.g. "EOBI Show Cause Notice 6975 - Zufta Travel.pdf". */
 export function noticeFileName(type: string, refNo: string, firm: string) {
   const label = letterOf(type)?.label ?? "Notice";
-  return `EOBI ${label} ${refNo} - ${firm}`.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) + ".pdf";
+  return safePdfName(`EOBI ${label} ${refNo} - ${firm}`);
 }
 
 /* ---------- single-letter edits ---------- */
