@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { pdfView } from "@/lib/pdfLink";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { canGoBack } from "./NavDepth";
@@ -90,7 +91,7 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
           <>
             <p className="text-[14px] text-muted">{single ? <><b className="text-ink">{single.name}</b> · </> : null}Ref. {result.first}{result.count > 1 ? ` → ${result.last}` : ""}. {single ? "The business's" : "Each business's"} file now shows the letter, and a follow-up is set for the reply deadline.</p>
             {single ? <button onClick={sendNow} className="btn min-h-12 gap-2 bg-[#25D366] text-[#073B1F]"><Icon name="whatsapp" size={19} />Send it on WhatsApp</button> : null}
-            <a href={`/api/notices/${result.batchId}/pdf`} target="_blank" className={`btn ${single ? "btn-ghost" : "btn-primary"}`}><Icon name="doc" />{single ? "Open PDF to print" : "Open print-ready PDF"}</a>
+            <Link href={pdfView(`/api/notices/${result.batchId}/pdf`, single ? `EOBI notice ${result.first} - ${single.name}` : `Notices ${result.first}-${result.last}`, single ? `/leads/${single.leadId}` : "/notices")} className={`btn ${single ? "btn-ghost" : "btn-primary"}`}><Icon name="doc" />{single ? "Open PDF to print" : "Open print-ready PDF"}</Link>
             <a href={`/api/notices/${result.batchId}/register`} className="btn btn-ghost"><Icon name="download" />Download dispatch register (.xlsx)</a>
           </>
         )}

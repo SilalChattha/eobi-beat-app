@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { pdfView } from "@/lib/pdfLink";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMe } from "@/lib/session";
@@ -34,7 +35,7 @@ export default async function Notices() {
             <div className="text-[12px] text-muted">Ref {first}{n > 1 ? `–${last}` : ""} · by {by}{b.signedBy ? " · signed" : " · unsigned"}{b.voidedAt ? " · CANCELLED" : ""}</div>
             {!b.voidedAt ? (
               <div className="mt-2.5 flex flex-wrap gap-2">
-                <a href={`/api/notices/${b.id}/pdf`} target="_blank" className="btn btn-ghost min-h-9 flex-1 text-[13px]"><Icon name="doc" size={16} />PDF</a>
+                <Link href={pdfView(`/api/notices/${b.id}/pdf`, `Notices batch ${b.id} (${dmy(b.issueDate)})`, "/notices")} className="btn btn-ghost min-h-9 flex-1 text-[13px]"><Icon name="doc" size={16} />PDF</Link>
                 <a href={`/api/notices/${b.id}/register`} className="btn btn-ghost min-h-9 flex-1 text-[13px]"><Icon name="download" size={16} />Register</a>
                 {b.createdBy === me.id || me.role === "admin" ? <VoidButton batchId={b.id} /> : null}
                 <BatchDate batchId={b.id} date={b.issueDate} />

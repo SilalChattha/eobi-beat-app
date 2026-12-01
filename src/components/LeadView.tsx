@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { pdfView } from "@/lib/pdfLink";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "./Icon";
@@ -246,7 +247,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
                     <button onClick={() => setLetterEdit(L.key)} aria-label={`Edit ${L.label}`} className="btn btn-ghost min-h-9 w-9 shrink-0 p-0"><Icon name="edit" size={15} /></button>
                   </div>
                   <div className="flex gap-2">
-                    <a href={`/api/notices/letter/${n.id}`} target="_blank" rel="noreferrer" className="btn btn-ghost min-h-10 flex-1 gap-1.5 px-3 text-[13px]"><Icon name="doc" size={16} />View PDF</a>
+                    <Link href={pdfView(`/api/notices/letter/${n.id}`, `EOBI ${L.label} ${n.refNo} - ${lead.name}`, `/leads/${lead.id}`)} className="btn btn-ghost min-h-10 flex-1 gap-1.5 px-3 text-[13px]"><Icon name="doc" size={16} />View PDF</Link>
                     <button onClick={() => setSending(n.id)} className="btn min-h-10 flex-[1.4] gap-1.5 border border-[#25D366]/40 bg-[#E9FBEF] px-3 text-[13px] text-[#0B6B34]"><Icon name="whatsapp" size={16} />Send on WhatsApp</button>
                   </div>
                 </div>
@@ -265,7 +266,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
               </div>
               <p className="text-[12px] leading-snug text-soft">Not issued yet. Issuing gives it the next ref no. and today's date{issued.length ? ", cites the earlier notices," : ""} and then you can send it on WhatsApp.</p>
               <div className="flex gap-2">
-                <a href={`/api/notices/preview?leadId=${lead.id}&type=${nx.type}`} target="_blank" className="btn btn-ghost min-h-11 flex-1 px-3 text-[14px]">Preview</a>
+                <Link href={pdfView(`/api/notices/preview?leadId=${lead.id}&type=${nx.type}`, `Preview: ${letterOf(nx.type).label} - ${lead.name}`, `/leads/${lead.id}`)} className="btn btn-ghost min-h-11 flex-1 px-3 text-[14px]">Preview</Link>
                 <Link href={`/notices/new?ids=${lead.id}`} className="btn btn-primary min-h-11 flex-[1.4] px-3 text-[14px]">Issue {letterOf(nx.type).label}</Link>
               </div>
               <button onClick={() => setLetterEdit(nx.type!)} className="self-start text-[12px] font-semibold text-muted underline">Already sent it on paper? Record it</button>
