@@ -62,6 +62,7 @@ async function recordPastLetters(me: Me, input: BatchInput) {
   for (const p of plan) {
     await applyPatch(me, p.leadId, { status: statusAfterLetter(p.status, p.type!), nextFollowUp: addDays(input.issueDate, letterOf(p.type!).replyDays) });
   }
+  await syncForLeads(plan.map((p) => p.leadId)); // the next issued letter continues after these refs
   return { batchId: 0, count: rows.length, first: Number(rows[0].refNo) || 0, last: Number(rows[rows.length - 1].refNo) || 0, recorded: true };
 }
 
@@ -83,6 +84,31 @@ export async function changeBatchDate(me: Me, batchId: number, issueDate: string
   return ns.length;
 }
 
+/** Number at the end of a ref ("EOBI/…/7101" or "7101" → 7101). */
+const refNum = (r: string) => { const m = String(r ?? "").match(/(\d+)\s*$/); return m ? Number(m[1]) : null; };
+
+/** The highest ref number already used in a region: letters issued here and letters recorded from paper. */
+export async function maxRefUsed(officeId: number) {
+  const r = await db.execute<{ m: string | null }>(sql`
+    select max((substring(n.ref_no from '([0-9]+)[[:space:]]*$'))::bigint) as m
+    from notices n join leads l on l.id = n.lead_id join beats b on b.id = l.beat_id
+    where b.office_id = ${officeId} and not n.voided`);
+  return Number(r.rows[0]?.m ?? 0) || 0;
+}
+
+/** Keep the region's dispatch serial past every ref already used; returns the next free number. */
+export async function syncNextRef(officeId: number) {
+  const m = await maxRefUsed(officeId);
+  if (m) await db.execute(sql`update offices set next_ref = greatest(next_ref, ${m + 1}) where id = ${officeId}`);
+  const [o] = await db.select({ n: offices.nextRef }).from(offices).where(eq(offices.id, officeId));
+  return o?.n ?? 1;
+}
+
+/** After letters are recorded or corrected by hand, move each affected region's serial past them. */
+async function syncForLeads(leadIds: number[]) {
+  for (const o of await officesForLeads(leadIds)) await syncNextRef(o.id);
+}
+
 export async function createBatch(me: Me, input: BatchInput) {
   if (input.recordOnly) return recordPastLetters(me, input);
   if (input.sign) {
@@ -100,9 +126,17 @@ export async function createBatch(me: Me, input: BatchInput) {
 
   // Reserve n reference numbers atomically from the shared office serial,
   // so two officers generating at the same time never get the same number.
+  // First move the serial past any ref already used (e.g. letters recorded from paper).
+  await syncNextRef(officeId);
   let first: number;
   if (input.firstRef) {
     first = input.firstRef;
+    // a starting number typed by hand must not reuse a ref already given to a letter in this region
+    const clash = await db.execute<{ ref_no: string; name: string }>(sql`
+      select n.ref_no, l.name from notices n join leads l on l.id = n.lead_id join beats b on b.id = l.beat_id
+      where b.office_id = ${officeId} and not n.voided
+        and (substring(n.ref_no from '([0-9]+)[[:space:]]*$'))::bigint between ${first} and ${first + n - 1} limit 1`);
+    if (clash.rows[0]) throw new Error(`Ref ${clash.rows[0].ref_no} is already used (${clash.rows[0].name}). Start from ${await syncNextRef(officeId)} or a number not used yet.`);
     await db.execute(sql`update offices set next_ref = greatest(next_ref, ${first + n}) where id = ${officeId}`);
   } else {
     const r = await db.execute<{ next_ref: number }>(sql`update offices set next_ref = next_ref + ${n} where id = ${officeId} returning next_ref`);
@@ -219,6 +253,7 @@ export async function editNotice(me: Me, noticeId: number, input: { issueDate: s
     oldValue: `${letterOf(n.type).label} ${n.refNo} · ${fmt(n.issueDate)}`, newValue: `${letterOf(n.type).label} ${refNo} · ${fmt(issueDate)}`,
   });
   await refreshFollowUp(me, n.leadId);
+  await syncForLeads([n.leadId]);
 }
 
 /** Remove a letter recorded by mistake. The status steps back to the latest remaining letter. */
@@ -245,4 +280,5 @@ export async function addPastNotice(me: Me, leadId: number, input: { type: Lette
     note: `Ref ${input.refNo.trim()} · ${fmt(input.issueDate)} · recorded (already sent on paper)`, meta: { refNo: input.refNo.trim(), type: input.type, recorded: true } });
   await applyPatch(me, leadId, { status: statusAfterLetter(l.status, input.type) });
   await refreshFollowUp(me, leadId);
+  await syncForLeads([leadId]);
 }

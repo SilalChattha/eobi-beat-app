@@ -77,7 +77,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     contactedBy: sql<number[]>`(select coalesce(array_agg(distinct a.user_id), '{}') from activities a where a.lead_id = "leads"."id" and a.user_id is not null and a.kind in ('call_out','call_in','visit','whatsapp','info'))`,
   }).from(schema.leads).where(where) : [];
   const ids = rows.map((r) => r.id);
-  const ns = ids.length ? await db.select({ leadId: schema.notices.leadId, type: schema.notices.type, refNo: schema.notices.refNo, issueDate: schema.notices.issueDate, voided: schema.notices.voided })
+  const ns = ids.length ? await db.select({ id: schema.notices.id, leadId: schema.notices.leadId, type: schema.notices.type, refNo: schema.notices.refNo, issueDate: schema.notices.issueDate, voided: schema.notices.voided })
     .from(schema.notices).where(inArray(schema.notices.leadId, ids)) : [];
   const unseen = await unseenLeadIds(me);
   const people = await db.select({ id: schema.users.id, name: schema.users.name, color: schema.users.color }).from(schema.users);

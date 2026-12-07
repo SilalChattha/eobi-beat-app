@@ -16,8 +16,8 @@ const NOTE: Record<string, string> = {
   letter1: "", reminder1: "Cites the 1st Notice no. & date", final: "Cites earlier notices · 14-day deadline", showcause: "Cites all earlier notices · 1-week reply",
 };
 
-export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, officeName, me, team }: {
-  leadIds: number[]; initialPlan: PlanItem[]; today: string; nextRef: number; refPrefix: string; officeName: string;
+export function BulkReview({ leadIds, initialPlan, today, nextRef, lastUsed = 0, refPrefix, officeName, me, team }: {
+  leadIds: number[]; initialPlan: PlanItem[]; today: string; nextRef: number; lastUsed?: number; refPrefix: string; officeName: string;
   me: { hasSignature: boolean; hasPin: boolean; footerName: string; footerCell: string; showFooter: boolean };
   team: { id: number; name: string; phone: string }[];
 }) {
@@ -111,8 +111,8 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
       </div>
       <div className="flex flex-col gap-2.5 px-4 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-6 lg:px-0">
         <div className="flex flex-col gap-2.5 lg:sticky lg:top-4 lg:order-2">
-        <div className="card grid grid-cols-2 overflow-hidden">
-          <div className={`flex flex-col gap-1.5 px-3.5 py-2.5 ${recordOnly ? "col-span-2" : "border-r border-[#EEF1ED]"}`}>
+        <div className="card overflow-hidden">
+          <div className="flex flex-col gap-1.5 px-3.5 py-2.5">
             <label className="flex flex-col gap-0.5"><span className="label">{recordOnly ? "Date they were sent" : "Issue date"}</span>
               <input type="date" value={issueDate} max={today} onChange={(e) => e.target.value && setIssueDate(e.target.value)} className="bg-transparent text-[15px] font-semibold outline-none" />
             </label>
@@ -120,17 +120,36 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
               {dateOpts.map((o) => <button key={o.label} onClick={() => setIssueDate(o.value)} className={`chip min-h-7 px-2.5 text-[11px] ${issueDate === o.value ? "chip-on" : ""}`}>{o.label}</button>)}
             </div>
           </div>
-          {recordOnly ? null : <label className="flex flex-col gap-0.5 px-3.5 py-2.5"><span className="label">First ref. no.</span><input inputMode="numeric" value={firstRef} onChange={(e) => setFirstRef(e.target.value.replace(/\D/g, ""))} className="bg-transparent text-[14px] font-semibold outline-none" /><span className="text-[10px] text-muted [overflow-wrap:anywhere]">{refPrefix}{firstRef}{due.length > 1 ? ` → ${Number(firstRef) + due.length - 1}` : ""}</span></label>}
         </div>
+        {/* the dispatch number: the thing most likely to need checking against the register */}
+        {recordOnly ? null : (
+          <label className="card flex flex-col gap-2 border-2 border-[#9CC7AE] bg-brand-wash p-3.5">
+            <span className="flex items-center justify-between gap-2">
+              <span className="text-[14px] font-semibold">Dispatch ref. no.</span>
+              {lastUsed ? <span className="text-[12px] text-muted">Last used: <b className="text-soft">{lastUsed}</b></span> : null}
+            </span>
+            <span className="flex items-center gap-2 rounded-xl border-2 border-brand bg-white px-3">
+              <span className="shrink-0 text-[12px] text-muted [overflow-wrap:anywhere]">{refPrefix}</span>
+              <input inputMode="numeric" value={firstRef} onChange={(e) => setFirstRef(e.target.value.replace(/\D/g, ""))} aria-label="First ref. no."
+                className="min-h-12 w-full min-w-0 bg-transparent font-display text-[24px] font-semibold outline-none" />
+            </span>
+            <span className="text-[12px] leading-snug text-soft">
+              {due.length > 1 ? <>This batch uses <b>{firstRef || "…"} → {firstRef ? Number(firstRef) + due.length - 1 : "…"}</b> ({due.length} numbers).</> : <>This letter gets <b>{firstRef || "…"}</b>.</>}
+              {" "}Check it against the dispatch register; change it if the register is further on.
+            </span>
+            {firstRef && lastUsed && Number(firstRef) <= lastUsed ? <span className="text-[12px] font-semibold text-[#9A2A1C]">{firstRef} is at or below the last ref used ({lastUsed}). That may repeat a number.</span> : null}
+          </label>
+        )}
         <div className={`card flex flex-col gap-2 p-3.5 ${recordOnly ? "border-[#C4B5FD] bg-[#F5F3FF]" : ""}`}>
           <button onClick={() => { setRecordOnly(!recordOnly); setErr(""); if (!recordOnly && issueDate === today) setIssueDate(addDays(today, -7)); }} className="flex items-center gap-3 text-left">
-            <span className="flex-1"><span className="block text-[14px] font-semibold">Already sent on paper: record only</span><span className="block text-[12px] text-muted">For letters these businesses already received. Saves the date and each ref. no.; nothing is printed and no dispatch numbers are used.</span></span>
+            <span className="flex-1"><span className="block text-[14px] font-semibold">Already sent on paper: record only</span><span className="block text-[12px] text-muted">For letters these businesses already received. Saves the date and each ref. no.; nothing is printed. New notices then continue after the highest ref. no. you enter.</span></span>
             <span className={`flex h-6 w-10 shrink-0 rounded-full p-0.5 ${recordOnly ? "justify-end bg-[#7C3AED]" : "justify-start bg-[#C9CFC8]"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
           </button>
           {recordOnly ? (
-            <label className="flex flex-col gap-1"><span className="label">Fill ref. nos. as a series from</span>
-              <input className="input" inputMode="numeric" placeholder="e.g. 3145" onChange={(e) => fillSeries(e.target.value.replace(/\D/g, ""))} />
-              <span className="text-[11px] text-muted">Or type each letter's ref. no. in the list.</span>
+            <label className="flex flex-col gap-1.5 rounded-xl border-2 border-[#7C3AED] bg-white p-3">
+              <span className="text-[14px] font-semibold">Ref. no. of these letters</span>
+              <input className="min-h-12 w-full rounded-lg border border-[#C4B5FD] px-3 font-display text-[22px] font-semibold outline-none focus:border-[#7C3AED]" inputMode="numeric" placeholder="First ref, e.g. 3145" onChange={(e) => fillSeries(e.target.value.replace(/\D/g, ""))} />
+              <span className="text-[12px] text-soft">Type the first letter's ref. no. and the rest fill in as a series, or type each one in the list below (every letter needs one).</span>
             </label>
           ) : null}
         </div>
@@ -190,7 +209,7 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, refPrefix, of
                     </button>
                     {recordOnly ? (
                       <input value={refs[r.leadId] ?? ""} onChange={(e) => setRefs({ ...refs, [r.leadId]: e.target.value })} placeholder="Ref no." inputMode="numeric" aria-label={`Ref. no. for ${r.name}`}
-                        className={`h-9 w-24 shrink-0 rounded-lg border bg-white px-2 text-right text-[13px] outline-none focus:border-[#7C3AED] ${refs[r.leadId]?.trim() ? "border-edge" : "border-[#C4B5FD]"}`} />
+                        className={`h-10 w-28 shrink-0 rounded-lg border-2 bg-white px-2 text-right text-[15px] font-semibold outline-none focus:border-[#7C3AED] ${refs[r.leadId]?.trim() ? "border-edge" : "border-[#C4B5FD] bg-[#FBFAFF]"}`} />
                     ) : null}
                   </div>
                   {editing === r.leadId ? <OverridePicker leadId={r.leadId} onPick={setOverride} /> : null}

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { pdfView } from "@/lib/pdfLink";
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMe } from "@/lib/session";
 import { Shell } from "@/components/AppShell";
@@ -9,11 +9,38 @@ import { Icon } from "@/components/Icon";
 import { dmy } from "@/lib/dates";
 import { VoidButton } from "@/components/VoidButton";
 import { BatchDate } from "@/components/BatchDate";
+import { SentNotices, type SentRow } from "@/components/SentNotices";
 
 export const dynamic = "force-dynamic";
 
-export default async function Notices() {
+export default async function Notices({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const me = await requireMe();
+  const tab = (await searchParams).tab === "sent" ? "sent" : "batches";
+  const tabs = (
+    <div className="mb-3 flex gap-1 px-4 lg:px-0" role="tablist">
+      {([["batches", "Batches"], ["sent", "Sent notices"]] as const).map(([k, l]) => (
+        <Link key={k} href={k === "sent" ? "/notices?tab=sent" : "/notices"} replace role="tab" aria-selected={tab === k}
+          className={`chip ${tab === k ? "chip-on" : ""}`}>{l}</Link>
+      ))}
+    </div>
+  );
+  if (tab === "sent") {
+    // every notice sent (issued in a batch or recorded from paper), newest first
+    const rows: SentRow[] = me.beatIds.length ? (await db.select({
+      id: schema.notices.id, leadId: schema.notices.leadId, name: schema.leads.name, area: schema.leads.area, type: schema.notices.type,
+      refNo: schema.notices.refNo, issueDate: schema.notices.issueDate, batchId: schema.notices.batchId,
+    }).from(schema.notices).innerJoin(schema.leads, eq(schema.leads.id, schema.notices.leadId))
+      .where(and(inArray(schema.leads.beatId, me.beatIds), eq(schema.notices.voided, false)))
+      .orderBy(desc(schema.notices.issueDate), desc(schema.notices.id)).limit(3000)).map((r) => ({ ...r, recorded: !r.batchId })) : [];
+    const [office] = await db.select({ p: schema.offices.refPrefix }).from(schema.offices).limit(1);
+    return (
+      <Shell width="narrow">
+        <PageHeader title="Notices" sub="Find any notice already sent and reprint it" right={<Link href="/leads?filter=due" className="btn btn-primary min-h-10 px-3.5 text-[13px]">New batch</Link>} />
+        {tabs}
+        <SentNotices rows={rows} refPrefix={office?.p ?? ""} />
+      </Shell>
+    );
+  }
   const batches = me.beatIds.length ? await db.select({
     b: schema.noticeBatches, by: schema.users.name,
     n: sql<number>`(select count(*)::int from notices where batch_id = "notice_batches"."id")`,
@@ -24,6 +51,7 @@ export default async function Notices() {
   return (
     <Shell width="narrow">
       <PageHeader title="Notices" sub="Batches you and your team generated" right={<Link href="/leads?filter=due" className="btn btn-primary min-h-10 px-3.5 text-[13px]">New batch</Link>} />
+      {tabs}
       {batches.length === 0 ? <Empty title="No batches yet" body="Go to Leads → Letter due, select businesses and tap Generate." /> : null}
       <div className="flex flex-col gap-2.5 px-4 lg:px-0">
         {batches.map(({ b, by, n, first, last }) => (
