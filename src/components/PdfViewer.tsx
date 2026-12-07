@@ -40,31 +40,59 @@ export function PdfViewer({ src, name, back }: { src: string; name: string; back
     return () => { dead = true; };
   }, [src, name]);
 
-  // draw the pages to fit the screen width (sharp on high-density screens), again when zoom changes
+  // Pages are drawn only when near the screen (and freed when far away), so a long reprint stays light on a
+  // phone. Each page fits the screen width and is sharp on high-density screens; redrawn when zoom changes.
   useEffect(() => {
-    const d = doc.current as { numPages: number; getPage: (n: number) => Promise<{ getViewport: (o: { scale: number }) => { width: number; height: number }; render: (o: object) => { promise: Promise<void> } }> } | null;
+    type Pg = { getViewport: (o: { scale: number }) => { width: number; height: number }; render: (o: object) => { promise: Promise<void>; cancel?: () => void } };
+    const d = doc.current as { numPages: number; getPage: (n: number) => Promise<Pg> } | null;
     const box = pages.current;
     if (!d || !box || state !== "ready") return;
     let dead = false;
+    let io: IntersectionObserver | null = null;
     (async () => {
       box.innerHTML = "";
       const width = Math.min(box.clientWidth, 900) * zoom;
       const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      for (let n = 1; n <= d.numPages && !dead; n++) {
-        const page = await d.getPage(n);
-        const base = page.getViewport({ scale: 1 });
-        const scale = width / base.width;
-        const vp = page.getViewport({ scale: scale * dpr });
-        const c = document.createElement("canvas");
-        c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
-        c.style.width = `${Math.floor(width)}px`; c.style.height = `${Math.floor(base.height * scale)}px`;
-        c.className = "mx-auto mb-3 block rounded-sm bg-white shadow-[0_1px_6px_rgba(0,0,0,0.18)]";
-        c.setAttribute("aria-label", `Page ${n} of ${d.numPages}`);
-        box.appendChild(c);
-        await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+      const first = (await d.getPage(1)).getViewport({ scale: 1 });
+      if (dead) return;
+      const slots: HTMLDivElement[] = [];
+      for (let n = 1; n <= d.numPages; n++) {
+        const slot = document.createElement("div");
+        slot.style.width = `${Math.floor(width)}px`; slot.style.height = `${Math.floor((first.height * width) / first.width)}px`;
+        slot.className = "mx-auto mb-3 rounded-sm bg-white shadow-[0_1px_6px_rgba(0,0,0,0.18)]";
+        slot.dataset.page = String(n); slot.setAttribute("aria-label", `Page ${n} of ${d.numPages}`);
+        box.appendChild(slot); slots.push(slot);
       }
+      const drawing = new Set<number>();
+      const draw = async (slot: HTMLDivElement) => {
+        const n = Number(slot.dataset.page);
+        if (drawing.has(n) || slot.firstChild) return;
+        drawing.add(n);
+        try {
+          const page = await d.getPage(n);
+          if (dead || slot.dataset.near !== "1") return;
+          const base = page.getViewport({ scale: 1 });
+          const scale = width / base.width;
+          const vp = page.getViewport({ scale: scale * dpr });
+          const c = document.createElement("canvas");
+          c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+          c.style.width = `${Math.floor(width)}px`; c.style.height = `${Math.floor(base.height * scale)}px`;
+          c.className = "block rounded-sm";
+          slot.style.height = c.style.height;
+          await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+          if (!dead && slot.dataset.near === "1") slot.appendChild(c); else c.width = c.height = 0;
+        } finally { drawing.delete(n); }
+      };
+      io = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          const slot = e.target as HTMLDivElement;
+          if (e.isIntersecting) { slot.dataset.near = "1"; void draw(slot); }
+          else { slot.dataset.near = "0"; const c = slot.firstChild as HTMLCanvasElement | null; if (c) { c.width = c.height = 0; c.remove(); } }
+        }
+      }, { rootMargin: "2000px 0px" });
+      slots.forEach((el) => io!.observe(el));
     })();
-    return () => { dead = true; };
+    return () => { dead = true; io?.disconnect(); };
   }, [state, zoom]);
 
   const canShare = typeof navigator !== "undefined" && !!file && !!navigator.canShare?.({ files: [file] });

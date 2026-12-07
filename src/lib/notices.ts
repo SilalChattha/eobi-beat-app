@@ -216,6 +216,54 @@ export async function noticeLetter(noticeId: number) {
   return { letter, notice: n, lead: l, office, batch: batch ?? null };
 }
 
+/**
+ * Many sent letters at once, for reprinting: a handful of queries in total instead of six per letter.
+ * Keeps the order given; skips cancelled letters and ones without a region.
+ */
+export async function noticeLetters(ids: number[]) {
+  if (!ids.length) return [];
+  const rows = await db.select({ n: notices, l: leads }).from(notices).innerJoin(leads, eq(leads.id, notices.leadId)).where(inArray(notices.id, ids));
+  const live = rows.filter((r) => !r.n.voided);
+  const uniq = <T,>(xs: T[]) => [...new Set(xs)];
+  const batchIds = uniq(live.map((r) => r.n.batchId).filter((x): x is number => !!x));
+  const beatIds = uniq(live.map((r) => r.l.beatId));
+  const leadIds = uniq(live.map((r) => r.l.id));
+  const [batches, beats, history] = await Promise.all([
+    batchIds.length ? db.select().from(noticeBatches).where(inArray(noticeBatches.id, batchIds)) : Promise.resolve([]),
+    beatIds.length ? db.select().from(schema.beats).where(inArray(schema.beats.id, beatIds)) : Promise.resolve([]),
+    leadIds.length ? db.select().from(notices).where(inArray(notices.leadId, leadIds)) : Promise.resolve([]),
+  ]);
+  const batchBy = new Map(batches.map((b) => [b.id, b])), beatBy = new Map(beats.map((b) => [b.id, b]));
+  const officeIds = uniq([...batches.map((b) => b.officeId), ...beats.map((b) => b.officeId)].filter((x): x is number => !!x));
+  const signerIds = uniq(batches.map((b) => b.signedBy).filter((x): x is number => !!x));
+  const [offs, signers] = await Promise.all([
+    officeIds.length ? db.select().from(offices).where(inArray(offices.id, officeIds)) : Promise.resolve([]),
+    signerIds.length ? db.select().from(users).where(inArray(users.id, signerIds)) : Promise.resolve([]),
+  ]);
+  const officeBy = new Map(offs.map((o) => [o.id, o])), signerBy = new Map(signers.map((u) => [u.id, u]));
+  const histBy = new Map<number, typeof history>();
+  for (const h of history) histBy.set(h.leadId, [...(histBy.get(h.leadId) ?? []), h]);
+  const byId = new Map(live.map((r) => [r.n.id, r]));
+  const out: { letter: LetterData; lead: typeof leads.$inferSelect }[] = [];
+  for (const id of ids) {
+    const r = byId.get(id); if (!r) continue;
+    const { n, l } = r;
+    const batch = n.batchId ? batchBy.get(n.batchId) : undefined;
+    const office = officeBy.get(batch?.officeId ?? beatBy.get(l.beatId)?.officeId ?? -1);
+    if (!office) continue;
+    const signer = batch?.signedBy ? signerBy.get(batch.signedBy) : undefined;
+    out.push({ lead: l, letter: {
+      type: n.type as LetterKey, refNo: n.refNo, issueDate: n.issueDate,
+      firmName: l.name, firmAddress: l.address, eobiNo: l.eobiNo || undefined,
+      cites: citations((histBy.get(l.id) ?? []).filter((h) => h.id !== n.id && h.issueDate <= n.issueDate && !h.voided), n.type as LetterKey),
+      office: { name: office.name, addressLines: office.addressLines, phone: office.phone, refPrefix: office.refPrefix, templateSet: office.templateSet },
+      signature: signer ? { dataUrl: signer.signatureDataUrl, width: signer.signatureWidth, line: signer.signatoryLine } : { dataUrl: null, width: 150, line: office.signatoryDefault },
+      footer: batch?.officerName ? { officerName: batch.officerName, officerCell: batch.officerCell } : null,
+    } });
+  }
+  return out;
+}
+
 /** File name a recipient sees, e.g. "EOBI Show Cause Notice 6975 - Zufta Travel.pdf". */
 export function noticeFileName(type: string, refNo: string, firm: string) {
   const label = letterOf(type)?.label ?? "Notice";

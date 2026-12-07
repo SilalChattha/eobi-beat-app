@@ -31,7 +31,7 @@ export default async function Notices({ searchParams }: { searchParams: Promise<
       refNo: schema.notices.refNo, issueDate: schema.notices.issueDate, batchId: schema.notices.batchId,
     }).from(schema.notices).innerJoin(schema.leads, eq(schema.leads.id, schema.notices.leadId))
       .where(and(inArray(schema.leads.beatId, me.beatIds), eq(schema.notices.voided, false)))
-      .orderBy(desc(schema.notices.issueDate), desc(schema.notices.id)).limit(3000)).map((r) => ({ ...r, recorded: !r.batchId })) : [];
+      .orderBy(desc(schema.notices.issueDate), desc(schema.notices.id)).limit(20000)).map((r) => ({ ...r, recorded: !r.batchId })) : [];
     const [office] = await db.select({ p: schema.offices.refPrefix }).from(schema.offices).limit(1);
     return (
       <Shell width="narrow">

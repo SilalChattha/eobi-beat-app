@@ -141,7 +141,7 @@ export function Letter({ d }: { d: LetterData }) {
     <Page size="A4" style={s.page}>
       <View style={s.head}>
         {/* eslint-disable-next-line jsx-a11y/alt-text */}
-        <Image style={s.logo} src={logoBuf()} />
+        <Image style={s.logo} src={{ data: logoBuf(), format: "png" }} /* keyed, so it is embedded once per file, not per page */ />
         <View style={s.headText}>
           <Text style={s.h1}>EMPLOYEES’ OLD-AGE BENEFITS INSTITUTION</Text>
           <Text style={s.h2}>MINISTRY OF HUMAN RESOURCE DEVELOPMENT</Text>

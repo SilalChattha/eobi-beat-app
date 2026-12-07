@@ -4,6 +4,8 @@ import Link from "next/link";
 import { LETTERS, letterOf } from "@/lib/constants";
 import { dmy } from "@/lib/dates";
 import { pdfView } from "@/lib/pdfLink";
+import { REPRINT_PART } from "@/lib/reprint";
+import { BigReprint } from "./BigReprint";
 import { Icon } from "./Icon";
 
 export type SentRow = { id: number; leadId: number; name: string; area: string; type: string; refNo: string; issueDate: string; recorded: boolean };
@@ -14,6 +16,7 @@ export type SentRow = { id: number; leadId: number; name: string; area: string; 
  */
 export function SentNotices({ rows, refPrefix }: { rows: SentRow[]; refPrefix: string }) {
   const [q, setQ] = useState("");
+  const [big, setBig] = useState(false);
   const [type, setType] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -56,8 +59,8 @@ export function SentNotices({ rows, refPrefix }: { rows: SentRow[]; refPrefix: s
           {shown.slice(0, 500).map((r) => {
             const L = letterOf(r.type);
             return (
-              <div key={r.id} className="flex items-center gap-3 border-b border-[#F1F3F0] px-3.5 py-2.5 last:border-0">
-                <input type="checkbox" className="h-4 w-4 shrink-0 accent-[#0E5A3C]" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Select ${r.name}`} />
+              <div key={r.id} className="flex items-center gap-2 border-b border-[#F1F3F0] px-3.5 py-2.5 last:border-0">
+                <label className="-my-2 -ml-2 flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center"><input type="checkbox" className="h-[18px] w-[18px] accent-[#0E5A3C]" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Select ${r.name}`} /></label>
                 <Link href={`/leads/${r.leadId}`} className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] font-semibold">{r.name}</span>
                   <span className="flex items-center gap-1.5 text-[12px] text-muted">
@@ -77,11 +80,16 @@ export function SentNotices({ rows, refPrefix }: { rows: SentRow[]; refPrefix: s
         <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 flex min-h-[92px] flex-col justify-center border-t border-line bg-white px-4 py-3 lg:left-60 lg:min-h-0">
           <div className="mx-auto flex max-w-xl items-center gap-3">
             <span className="flex-1 text-[13px]"><b>{chosen.length} selected</b> <button onClick={() => setSel(new Set())} className="ml-1 font-semibold text-muted">Clear</button></span>
-            <Link href={pdfView(`/api/notices/reprint?ids=${chosen.slice(0, 300).map((r) => r.id).join(",")}`, `Sent notices (${Math.min(300, chosen.length)})`, "/notices?tab=sent")}
-              className="btn btn-primary min-h-11 gap-1.5 px-4 text-[14px]"><Icon name="doc" size={16} />Reprint as one PDF</Link>
+            {chosen.length > REPRINT_PART ? (
+              <button onClick={() => setBig(true)} className="btn btn-primary min-h-11 gap-1.5 px-4 text-[14px]"><Icon name="doc" size={16} />Reprint as one PDF</button>
+            ) : (
+              <Link href={pdfView(`/api/notices/reprint?ids=${chosen.map((r) => r.id).join(",")}`, `Sent notices (${chosen.length})`, "/notices?tab=sent")}
+                className="btn btn-primary min-h-11 gap-1.5 px-4 text-[14px]"><Icon name="doc" size={16} />Reprint as one PDF</Link>
+            )}
           </div>
         </div>
       ) : null}
+      {big ? <BigReprint ids={chosen.map((r) => r.id)} name={`Sent notices (${chosen.length})`} onClose={() => setBig(false)} /> : null}
     </div>
   );
 }

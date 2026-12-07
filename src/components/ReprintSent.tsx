@@ -3,6 +3,8 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LETTERS } from "@/lib/constants";
 import { pdfView } from "@/lib/pdfLink";
+import { REPRINT_PART } from "@/lib/reprint";
+import { BigReprint } from "./BigReprint";
 import { Icon } from "./Icon";
 import { useBackClose } from "./useBackClose";
 
@@ -31,6 +33,7 @@ function Sheet({ leads, sent, onClose }: { leads: { id: number; name: string }[]
   useBackClose(onClose);
   const router = useRouter();
   const [which, setWhich] = useState<string>("latest");
+  const [big, setBig] = useState(false);
   // newest first within each business, businesses in the order they appear in the list
   const byLead = useMemo(() => {
     const m = new Map<number, N[]>();
@@ -80,12 +83,14 @@ function Sheet({ leads, sent, onClose }: { leads: { id: number; name: string }[]
         </div>
         {missing ? <p className="text-[12px] text-muted">{missing} of the selected {missing === 1 ? "has" : "have"} no notice sent yet.</p> : null}
         <button disabled={!chosen.length} onClick={() => {
+          if (chosen.length > REPRINT_PART) { setBig(true); return; }
           // close this sheet (its own history step) first, then open the PDF, so Back from the PDF returns to the list
           const url = pdfView(`/api/notices/reprint?ids=${chosen.map((n) => n.id).join(",")}`, `Sent notices (${chosen.length})`, back);
           window.addEventListener("popstate", () => setTimeout(() => router.push(url), 0), { once: true });
           window.history.back();
         }} className="btn btn-primary min-h-12 gap-2 text-[15px]"><Icon name="doc" size={18} />Open {chosen.length} letter{chosen.length === 1 ? "" : "s"} as one PDF</button>
       </div>
+      {big ? <BigReprint ids={chosen.map((n) => n.id)} name={`Sent notices (${chosen.length})`} onClose={() => setBig(false)} /> : null}
     </div>
   );
 }
