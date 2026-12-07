@@ -94,6 +94,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         initialFilter={sp.filter ?? "all"}
         today={todayPK()}
         me={me.id}
+        hasSignature={!!me.signatureDataUrl}
         people={people}
       />
     </Shell>

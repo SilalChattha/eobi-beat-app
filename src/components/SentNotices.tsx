@@ -6,6 +6,7 @@ import { dmy } from "@/lib/dates";
 import { pdfView } from "@/lib/pdfLink";
 import { REPRINT_PART } from "@/lib/reprint";
 import { BigReprint } from "./BigReprint";
+import { SignToggle, useReprintSign } from "./SignToggle";
 import { Icon } from "./Icon";
 
 export type SentRow = { id: number; leadId: number; name: string; area: string; type: string; refNo: string; issueDate: string; recorded: boolean };
@@ -14,8 +15,9 @@ export type SentRow = { id: number; leadId: number; name: string; area: string; 
  * Every notice already sent in the officer's beats: find by business or ref no., by letter or date, and
  * reprint any set of them as one PDF with their original refs and dates.
  */
-export function SentNotices({ rows, refPrefix }: { rows: SentRow[]; refPrefix: string }) {
+export function SentNotices({ rows, refPrefix, hasSignature }: { rows: SentRow[]; refPrefix: string; hasSignature: boolean }) {
   const [q, setQ] = useState("");
+  const [sign, setSign] = useReprintSign(hasSignature);
   const [big, setBig] = useState(false);
   const [type, setType] = useState("");
   const [from, setFrom] = useState("");
@@ -68,7 +70,7 @@ export function SentNotices({ rows, refPrefix }: { rows: SentRow[]; refPrefix: s
                     <span className="truncate">{L?.label ?? r.type} · Ref {r.refNo} · {dmy(r.issueDate)}{r.recorded ? " · recorded" : ""}</span>
                   </span>
                 </Link>
-                <Link href={pdfView(`/api/notices/letter/${r.id}`, `EOBI ${L?.label ?? "notice"} ${r.refNo} - ${r.name}`, "/notices?tab=sent")} className="btn btn-ghost min-h-9 shrink-0 px-3 text-[12px]">PDF</Link>
+                <Link href={pdfView(`/api/notices/letter/${r.id}${sign ? "?sign=1" : ""}`, `EOBI ${L?.label ?? "notice"} ${r.refNo} - ${r.name}`, "/notices?tab=sent")} className="btn btn-ghost min-h-9 shrink-0 px-3 text-[12px]">PDF</Link>
               </div>
             );
           })}
@@ -78,18 +80,19 @@ export function SentNotices({ rows, refPrefix }: { rows: SentRow[]; refPrefix: s
 
       {chosen.length ? (
         <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 flex min-h-[92px] flex-col justify-center border-t border-line bg-white px-4 py-3 lg:left-60 lg:min-h-0">
-          <div className="mx-auto flex max-w-xl items-center gap-3">
+          <div className="mx-auto mb-2 w-full max-w-xl"><SignToggle hasSignature={hasSignature} on={sign} onChange={setSign} compact /></div>
+          <div className="mx-auto flex w-full max-w-xl items-center gap-3">
             <span className="flex-1 text-[13px]"><b>{chosen.length} selected</b> <button onClick={() => setSel(new Set())} className="ml-1 font-semibold text-muted">Clear</button></span>
             {chosen.length > REPRINT_PART ? (
               <button onClick={() => setBig(true)} className="btn btn-primary min-h-11 gap-1.5 px-4 text-[14px]"><Icon name="doc" size={16} />Reprint as one PDF</button>
             ) : (
-              <Link href={pdfView(`/api/notices/reprint?ids=${chosen.map((r) => r.id).join(",")}`, `Sent notices (${chosen.length})`, "/notices?tab=sent")}
+              <Link href={pdfView(`/api/notices/reprint?ids=${chosen.map((r) => r.id).join(",")}${sign ? "&sign=1" : ""}`, `Sent notices (${chosen.length})`, "/notices?tab=sent")}
                 className="btn btn-primary min-h-11 gap-1.5 px-4 text-[14px]"><Icon name="doc" size={16} />Reprint as one PDF</Link>
             )}
           </div>
         </div>
       ) : null}
-      {big ? <BigReprint ids={chosen.map((r) => r.id)} name={`Sent notices (${chosen.length})`} onClose={() => setBig(false)} /> : null}
+      {big ? <BigReprint ids={chosen.map((r) => r.id)} name={`Sent notices (${chosen.length})`} sign={sign} onClose={() => setBig(false)} /> : null}
     </div>
   );
 }

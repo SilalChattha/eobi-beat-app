@@ -264,6 +264,15 @@ export async function noticeLetters(ids: number[]) {
   return out;
 }
 
+/**
+ * For reprints: a letter with no signature on record (recorded from paper, or printed unsigned) gets the
+ * officer's own signature and signatory line. Letters already signed keep the original signer.
+ */
+export function signIfUnsigned(letter: LetterData, me: Me): LetterData {
+  if (letter.signature?.dataUrl || !me.signatureDataUrl) return letter;
+  return { ...letter, signature: { dataUrl: me.signatureDataUrl, width: me.signatureWidth, line: me.signatoryLine || letter.signature?.line || "" } };
+}
+
 /** File name a recipient sees, e.g. "EOBI Show Cause Notice 6975 - Zufta Travel.pdf". */
 export function noticeFileName(type: string, refNo: string, firm: string) {
   const label = letterOf(type)?.label ?? "Notice";

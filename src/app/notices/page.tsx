@@ -37,7 +37,7 @@ export default async function Notices({ searchParams }: { searchParams: Promise<
       <Shell width="narrow">
         <PageHeader title="Notices" sub="Find any notice already sent and reprint it" right={<Link href="/leads?filter=due" className="btn btn-primary min-h-10 px-3.5 text-[13px]">New batch</Link>} />
         {tabs}
-        <SentNotices rows={rows} refPrefix={office?.p ?? ""} />
+        <SentNotices rows={rows} refPrefix={office?.p ?? ""} hasSignature={!!me.signatureDataUrl} />
       </Shell>
     );
   }
