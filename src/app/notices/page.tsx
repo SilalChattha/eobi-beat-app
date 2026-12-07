@@ -65,7 +65,8 @@ export default async function Notices({ searchParams }: { searchParams: Promise<
             {!b.voidedAt ? (
               <div className="mt-2.5 flex flex-wrap gap-2">
                 <Link href={pdfView(`/api/notices/${b.id}/pdf`, `Notices batch ${b.id} (${dmy(b.issueDate)})`, "/notices")} className="btn btn-ghost min-h-9 flex-1 text-[13px]"><Icon name="doc" size={16} />PDF</Link>
-                <a href={`/api/notices/${b.id}/register`} className="btn btn-ghost min-h-9 flex-1 text-[13px]"><Icon name="download" size={16} />Register</a>
+                <Link href={pdfView(`/api/notices/${b.id}/register?format=pdf`, `Dispatch register batch ${b.id} (${dmy(b.issueDate)})`, "/notices")} className="btn btn-ghost min-h-9 flex-1 text-[13px]"><Icon name="list" size={16} />Dispatch list</Link>
+                <a href={`/api/notices/${b.id}/register`} className="btn btn-ghost min-h-9 flex-1 text-[13px]"><Icon name="download" size={16} />Excel</a>
                 {b.createdBy === me.id || me.role === "admin" ? <VoidButton batchId={b.id} /> : null}
                 <BatchDate batchId={b.id} date={b.issueDate} />
               </div>

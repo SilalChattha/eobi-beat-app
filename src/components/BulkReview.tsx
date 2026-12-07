@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { canGoBack } from "./NavDepth";
 import { Icon } from "./Icon";
+import { DispatchList } from "./DispatchList";
 import { BackButton } from "./ui";
 import { LETTERS, LETTER_ORDER, type LetterKey } from "@/lib/constants";
 import type { PlanItem } from "@/lib/notices";
@@ -34,7 +35,7 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, lastUsed = 0,
   const [pending, start] = useTransition();
   const router = useRouter();
   const [err, setErr] = useState("");
-  const [result, setResult] = useState<{ batchId: number; count: number; first: number; last: number; recorded?: boolean } | null>(null);
+  const [result, setResult] = useState<{ batchId: number; count: number; first: number; last: number; recorded?: boolean; ids?: number[] } | null>(null);
   const [recordOnly, setRecordOnly] = useState(false);
   const [refs, setRefs] = useState<Record<number, string>>({});
   const dateOpts = [
@@ -70,7 +71,7 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, lastUsed = 0,
       firstRef: Number(firstRef) !== nextRef ? Number(firstRef) : null,
       recordOnly, refs: recordOnly ? refs : undefined,
     });
-    if (r.error) setErr(r.error); else setResult(r as { batchId: number; count: number; first: number; last: number; recorded?: boolean });
+    if (r.error) setErr(r.error); else setResult(r as { batchId: number; count: number; first: number; last: number; recorded?: boolean; ids?: number[] });
   });
 
   if (result) {
@@ -86,13 +87,19 @@ export function BulkReview({ leadIds, initialPlan, today, nextRef, lastUsed = 0,
         <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white"><Icon name="check" size={28} strokeWidth={3} /></span>
         <h1 className="font-display text-2xl font-semibold">{result.count} {result.recorded ? `letter${result.count === 1 ? "" : "s"} recorded as sent on ${dmy(issueDate)}` : `notice${result.count === 1 ? "" : "s"} issued`}</h1>
         {result.recorded ? (
-          <p className="text-[14px] text-muted">Each business now shows the letter in its history, the next letter due is worked out from it, and a follow-up is set. No dispatch numbers were used.</p>
+          <>
+            <p className="text-[14px] text-muted">Each business now shows the letter in its history, the next letter due is worked out from it, and a follow-up is set. New notices will continue after these ref. nos.</p>
+            {result.ids?.length ? <DispatchList ids={result.ids} label="Dispatch list of these letters" className="btn btn-ghost gap-1.5" /> : null}
+          </>
         ) : (
           <>
             <p className="text-[14px] text-muted">{single ? <><b className="text-ink">{single.name}</b> · </> : null}Ref. {result.first}{result.count > 1 ? ` → ${result.last}` : ""}. {single ? "The business's" : "Each business's"} file now shows the letter, and a follow-up is set for the reply deadline.</p>
             {single ? <button onClick={sendNow} className="btn min-h-12 gap-2 bg-[#25D366] text-[#073B1F]"><Icon name="whatsapp" size={19} />Send it on WhatsApp</button> : null}
             <Link href={pdfView(`/api/notices/${result.batchId}/pdf`, single ? `EOBI notice ${result.first} - ${single.name}` : `Notices ${result.first}-${result.last}`, single ? `/leads/${single.leadId}` : "/notices")} className={`btn ${single ? "btn-ghost" : "btn-primary"}`}><Icon name="doc" />{single ? "Open PDF to print" : "Open print-ready PDF"}</Link>
-            <a href={`/api/notices/${result.batchId}/register`} className="btn btn-ghost"><Icon name="download" />Download dispatch register (.xlsx)</a>
+            <div className="grid grid-cols-2 gap-2">
+              <Link href={pdfView(`/api/notices/${result.batchId}/register?format=pdf`, `Dispatch register ${result.first}-${result.last}`, single ? `/leads/${single.leadId}` : "/notices")} className="btn btn-ghost gap-1.5"><Icon name="list" size={16} />Dispatch list</Link>
+              <a href={`/api/notices/${result.batchId}/register`} className="btn btn-ghost gap-1.5"><Icon name="download" size={16} />Register (.xlsx)</a>
+            </div>
           </>
         )}
         <button onClick={goBack} className={`btn ${result.recorded ? "btn-primary" : "btn-ghost"} gap-1.5`}><Icon name="chevron" size={16} className="rotate-90" />{single ? `Back to ${single.name.length > 28 ? single.name.slice(0, 28) + "…" : single.name}` : "Back to the list"}</button>

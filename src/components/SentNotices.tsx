@@ -6,6 +6,7 @@ import { dmy } from "@/lib/dates";
 import { pdfView } from "@/lib/pdfLink";
 import { REPRINT_PART } from "@/lib/reprint";
 import { BigReprint } from "./BigReprint";
+import { DispatchList } from "./DispatchList";
 import { ReprintOptions, reprintQuery, useReprintOptions, type ReprintDefaults } from "./ReprintOptions";
 import { Icon } from "./Icon";
 
@@ -34,7 +35,7 @@ export function SentNotices({ rows, refPrefix, defaults }: { rows: SentRow[]; re
   const toggle = (id: number) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   return (
-    <div className="flex flex-col gap-3 px-4 pb-32 lg:px-0">
+    <div className="flex flex-col gap-3 px-4 pb-40 lg:px-0">
       <div className="card flex flex-col gap-2.5 p-3">
         <div className="flex items-center gap-2 rounded-xl border border-edge bg-white px-3">
           <Icon name="search" size={17} className="text-muted" />
@@ -82,14 +83,17 @@ export function SentNotices({ rows, refPrefix, defaults }: { rows: SentRow[]; re
 
       {chosen.length ? (
         <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 flex min-h-[92px] flex-col justify-center border-t border-line bg-white px-4 py-3 lg:left-60 lg:min-h-0">
-          <div className="mx-auto flex w-full max-w-xl items-center gap-3">
-            <span className="flex-1 text-[13px]"><b>{chosen.length} selected</b> <button onClick={() => setSel(new Set())} className="ml-1 font-semibold text-muted">Clear</button></span>
-            {chosen.length > REPRINT_PART ? (
-              <button onClick={() => setBig(true)} className="btn btn-primary min-h-11 gap-1.5 px-4 text-[14px]"><Icon name="doc" size={16} />Reprint as one PDF</button>
-            ) : (
-              <Link href={pdfView(`/api/notices/reprint?ids=${chosen.map((r) => r.id).join(",")}${rq ? "&" + rq : ""}`, `Sent notices (${chosen.length})`, "/notices?tab=sent")}
-                className="btn btn-primary min-h-11 gap-1.5 px-4 text-[14px]"><Icon name="doc" size={16} />Reprint as one PDF</Link>
-            )}
+          <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
+            <span className="text-[13px]"><b>{chosen.length.toLocaleString()} selected</b> <button onClick={() => setSel(new Set())} className="ml-1 font-semibold text-muted">Clear</button></span>
+            <div className="flex gap-2">
+              <DispatchList ids={chosen.map((r) => r.id)} officer={opts.foot ? opts.name : ""} className="btn btn-ghost min-h-11 flex-1 gap-1.5 px-3 text-[14px]" />
+              {chosen.length > REPRINT_PART ? (
+                <button onClick={() => setBig(true)} className="btn btn-primary min-h-11 flex-[1.4] gap-1.5 px-3 text-[14px]"><Icon name="doc" size={16} />Reprint as one PDF</button>
+              ) : (
+                <Link href={pdfView(`/api/notices/reprint?ids=${chosen.map((r) => r.id).join(",")}${rq ? "&" + rq : ""}`, `Sent notices (${chosen.length})`, "/notices?tab=sent")}
+                  className="btn btn-primary min-h-11 flex-[1.4] gap-1.5 px-3 text-[14px]"><Icon name="doc" size={16} />Reprint as one PDF</Link>
+              )}
+            </div>
           </div>
         </div>
       ) : null}

@@ -5,6 +5,7 @@ import { LETTERS } from "@/lib/constants";
 import { pdfView } from "@/lib/pdfLink";
 import { REPRINT_PART } from "@/lib/reprint";
 import { BigReprint } from "./BigReprint";
+import { DispatchList } from "./DispatchList";
 import { ReprintOptions, reprintQuery, useReprintOptions, type ReprintDefaults } from "./ReprintOptions";
 import { Icon } from "./Icon";
 import { useBackClose } from "./useBackClose";
@@ -93,6 +94,7 @@ function Sheet({ leads, sent, defaults, onClose }: { leads: { id: number; name: 
           window.addEventListener("popstate", () => setTimeout(() => router.push(url), 0), { once: true });
           window.history.back();
         }} className="btn btn-primary min-h-12 gap-2 text-[15px]"><Icon name="doc" size={18} />Open {chosen.length} letter{chosen.length === 1 ? "" : "s"} as one PDF</button>
+        <DispatchList ids={chosen.map((n) => n.id)} officer={opts.foot ? opts.name : ""} label={`Dispatch list of these ${chosen.length}`} className="btn btn-ghost min-h-11 gap-1.5 text-[14px]" />
       </div>
       {big ? <BigReprint ids={chosen.map((n) => n.id)} name={`Sent notices (${chosen.length})`} query={rq} onClose={() => setBig(false)} /> : null}
     </div>

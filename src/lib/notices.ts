@@ -54,7 +54,7 @@ async function recordPastLetters(me: Me, input: BatchInput) {
   const missing = plan.filter((p) => !String(input.refs?.[p.leadId] ?? "").trim());
   if (missing.length) throw new Error(`Enter the ref. no. for ${missing.length === 1 ? missing[0].name : `${missing.length} letters`}.`);
   const rows = plan.map((p) => ({ leadId: p.leadId, batchId: null, type: p.type!, refNo: String(input.refs![p.leadId]).trim(), issueDate: input.issueDate, createdBy: me.id }));
-  await db.insert(notices).values(rows);
+  const made = await db.insert(notices).values(rows).returning({ id: notices.id });
   await db.insert(activities).values(rows.map((r) => ({
     leadId: r.leadId, userId: me.id, kind: "notice", outcome: letterOf(r.type).label,
     note: `Ref ${r.refNo} · ${r.issueDate.split("-").reverse().join("/")} · recorded (already sent on paper)`, meta: { refNo: r.refNo, type: r.type, recorded: true },
@@ -63,7 +63,7 @@ async function recordPastLetters(me: Me, input: BatchInput) {
     await applyPatch(me, p.leadId, { status: statusAfterLetter(p.status, p.type!), nextFollowUp: addDays(input.issueDate, letterOf(p.type!).replyDays) });
   }
   await syncForLeads(plan.map((p) => p.leadId)); // the next issued letter continues after these refs
-  return { batchId: 0, count: rows.length, first: Number(rows[0].refNo) || 0, last: Number(rows[rows.length - 1].refNo) || 0, recorded: true };
+  return { batchId: 0, count: rows.length, first: Number(rows[0].refNo) || 0, last: Number(rows[rows.length - 1].refNo) || 0, recorded: true, ids: made.map((m) => m.id) };
 }
 
 /** Change the issue date of a batch (all its letters). Follow-ups move with it. */
