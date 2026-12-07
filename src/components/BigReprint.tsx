@@ -8,7 +8,7 @@ import { REPRINT_PART } from "@/lib/reprint";
  * Reprints a large set of sent notices as ONE PDF: the server renders them in parts of REPRINT_PART,
  * this joins the parts on the device (in order), then offers Save / Download / Print.
  */
-export function BigReprint({ ids: given, name, sign = false, onClose }: { ids: number[]; name: string; sign?: boolean; onClose: () => void }) {
+export function BigReprint({ ids: given, name, query = "", onClose }: { ids: number[]; name: string; query?: string; onClose: () => void }) {
   const [ids] = useState(given); // fixed when opened, so a parent re-render never restarts the job
   const parts = Math.ceil(ids.length / REPRINT_PART);
   const [done, setDone] = useState(0);
@@ -25,7 +25,7 @@ export function BigReprint({ ids: given, name, sign = false, onClose }: { ids: n
       try {
         const chunks = Array.from({ length: parts }, (_, i) => ids.slice(i * REPRINT_PART, (i + 1) * REPRINT_PART));
         const get = async (c: number[], tries = 2): Promise<ArrayBuffer> => {
-          const r = await fetch(`/api/notices/reprint?ids=${c.join(",")}${sign ? "&sign=1" : ""}`, { signal: ac.signal });
+          const r = await fetch(`/api/notices/reprint?ids=${c.join(",")}${query ? "&" + query : ""}`, { signal: ac.signal });
           if (!r.ok) { if (tries > 1 && r.status >= 500) return get(c, tries - 1); throw new Error((await r.text()).slice(0, 200) || `Part failed (${r.status})`); }
           const b = await r.arrayBuffer(); setDone((d) => d + 1); return b;
         };
@@ -52,7 +52,7 @@ export function BigReprint({ ids: given, name, sign = false, onClose }: { ids: n
       }
     })();
     return () => { ac.abort(); if (url.current) URL.revokeObjectURL(url.current); };
-  }, [ids, name, parts, sign]);
+  }, [ids, name, parts, query]);
 
   const canShare = typeof navigator !== "undefined" && !!file && !!navigator.canShare?.({ files: [file] });
   const share = async () => { if (file) try { await navigator.share({ files: [file], title: file.name }); } catch { /* closed */ } };

@@ -190,6 +190,12 @@ export async function teamFor(me: Me) {
   return list.sort((a, b) => (a.id === me.id ? -1 : b.id === me.id ? 1 : a.name.localeCompare(b.name)));
 }
 
+/** Footer defaults for screens that print letters. */
+export function footerDefaults(me: Me) {
+  const f = defaultFooter(me);
+  return { footerName: f.name, footerCell: f.cell, showFooter: me.showFooter };
+}
+
 /** Default area officer for my notices: what I set in Settings, else myself. */
 export function defaultFooter(me: Me) {
   return { name: me.footerName || me.name, cell: me.footerCell ?? me.phone ?? "" };

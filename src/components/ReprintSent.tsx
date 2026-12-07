@@ -5,7 +5,7 @@ import { LETTERS } from "@/lib/constants";
 import { pdfView } from "@/lib/pdfLink";
 import { REPRINT_PART } from "@/lib/reprint";
 import { BigReprint } from "./BigReprint";
-import { SignToggle, useReprintSign } from "./SignToggle";
+import { ReprintOptions, reprintQuery, useReprintOptions, type ReprintDefaults } from "./ReprintOptions";
 import { Icon } from "./Icon";
 import { useBackClose } from "./useBackClose";
 
@@ -15,7 +15,7 @@ type N = { id: number; leadId: number; type: string; refNo: string; issueDate: s
  * For the businesses selected in a list: reprint notices already sent, as one PDF, with their original
  * ref numbers and dates (nothing new is issued, no dispatch numbers used).
  */
-export function ReprintSent({ leads, notices, hasSignature = false }: { leads: { id: number; name: string }[]; notices: N[]; hasSignature?: boolean }) {
+export function ReprintSent({ leads, notices, defaults }: { leads: { id: number; name: string }[]; notices: N[]; defaults: ReprintDefaults }) {
   const [open, setOpen] = useState(false);
   const sent = useMemo(() => {
     const ids = new Set(leads.map((l) => l.id));
@@ -25,13 +25,14 @@ export function ReprintSent({ leads, notices, hasSignature = false }: { leads: {
   return (
     <>
       <button onClick={() => setOpen(true)} className="flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#9CC7AE] bg-brand-wash px-2.5 text-[12px] font-semibold text-brand"><Icon name="doc" size={14} />Reprint sent</button>
-      {open ? <Sheet leads={leads} sent={sent} hasSignature={hasSignature} onClose={() => setOpen(false)} /> : null}
+      {open ? <Sheet leads={leads} sent={sent} defaults={defaults} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-function Sheet({ leads, sent, hasSignature, onClose }: { leads: { id: number; name: string }[]; sent: N[]; hasSignature: boolean; onClose: () => void }) {
-  const [sign, setSign] = useReprintSign(hasSignature);
+function Sheet({ leads, sent, defaults, onClose }: { leads: { id: number; name: string }[]; sent: N[]; defaults: ReprintDefaults; onClose: () => void }) {
+  const [opts, setOpts] = useReprintOptions(defaults);
+  const rq = reprintQuery(opts, defaults.hasSignature);
   useBackClose(onClose);
   const router = useRouter();
   const [which, setWhich] = useState<string>("latest");
@@ -84,16 +85,16 @@ function Sheet({ leads, sent, hasSignature, onClose }: { leads: { id: number; na
           ))}
         </div>
         {missing ? <p className="text-[12px] text-muted">{missing} of the selected {missing === 1 ? "has" : "have"} no notice sent yet.</p> : null}
-        <div className="rounded-xl border border-edge p-3"><SignToggle hasSignature={hasSignature} on={sign} onChange={setSign} /></div>
+        <ReprintOptions d={defaults} o={opts} set={setOpts} collapsible />
         <button disabled={!chosen.length} onClick={() => {
           if (chosen.length > REPRINT_PART) { setBig(true); return; }
           // close this sheet (its own history step) first, then open the PDF, so Back from the PDF returns to the list
-          const url = pdfView(`/api/notices/reprint?ids=${chosen.map((n) => n.id).join(",")}${sign ? "&sign=1" : ""}`, `Sent notices (${chosen.length})`, back);
+          const url = pdfView(`/api/notices/reprint?ids=${chosen.map((n) => n.id).join(",")}${rq ? "&" + rq : ""}`, `Sent notices (${chosen.length})`, back);
           window.addEventListener("popstate", () => setTimeout(() => router.push(url), 0), { once: true });
           window.history.back();
         }} className="btn btn-primary min-h-12 gap-2 text-[15px]"><Icon name="doc" size={18} />Open {chosen.length} letter{chosen.length === 1 ? "" : "s"} as one PDF</button>
       </div>
-      {big ? <BigReprint ids={chosen.map((n) => n.id)} name={`Sent notices (${chosen.length})`} sign={sign} onClose={() => setBig(false)} /> : null}
+      {big ? <BigReprint ids={chosen.map((n) => n.id)} name={`Sent notices (${chosen.length})`} query={rq} onClose={() => setBig(false)} /> : null}
     </div>
   );
 }

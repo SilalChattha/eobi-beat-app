@@ -273,6 +273,20 @@ export function signIfUnsigned(letter: LetterData, me: Me): LetterData {
   return { ...letter, signature: { dataUrl: me.signatureDataUrl, width: me.signatureWidth, line: me.signatoryLine || letter.signature?.line || "" } };
 }
 
+/**
+ * Reprint choices from the query string (?sign=1&fn=Name&fc=Cell), applied to letters that have no
+ * signature / area officer on record. Letters that already have them keep the originals.
+ */
+export function reprintFill(params: URLSearchParams, me: Me) {
+  const sign = params.get("sign") === "1";
+  const fn = (params.get("fn") ?? "").trim().slice(0, 80), fc = (params.get("fc") ?? "").trim().slice(0, 40);
+  return (letter: LetterData): LetterData => {
+    let l = sign ? signIfUnsigned(letter, me) : letter;
+    if (fn && !l.footer?.officerName) l = { ...l, footer: { officerName: fn, officerCell: fc } };
+    return l;
+  };
+}
+
 /** File name a recipient sees, e.g. "EOBI Show Cause Notice 6975 - Zufta Travel.pdf". */
 export function noticeFileName(type: string, refNo: string, firm: string) {
   const label = letterOf(type)?.label ?? "Notice";

@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMe } from "@/lib/session";
-import { campaignsFor, myBeats, unseenLeadIds } from "@/lib/server";
+import { campaignsFor, footerDefaults, myBeats, teamFor, unseenLeadIds } from "@/lib/server";
 import { CampaignsHome } from "@/components/CampaignsHome";
 import { sql } from "drizzle-orm";
 import { Shell } from "@/components/AppShell";
@@ -94,7 +94,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         initialFilter={sp.filter ?? "all"}
         today={todayPK()}
         me={me.id}
-        hasSignature={!!me.signatureDataUrl}
+        reprint={{ hasSignature: !!me.signatureDataUrl, ...footerDefaults(me), team: await teamFor(me) }}
         people={people}
       />
     </Shell>

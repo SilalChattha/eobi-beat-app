@@ -8,6 +8,7 @@ import { CampaignTitle } from "./CampaignTitle";
 import { BulkFlags } from "./BulkFlags";
 import { nextLetter, type NoticeLite } from "@/lib/letters";
 import { ReprintSent } from "./ReprintSent";
+import type { ReprintDefaults } from "./ReprintOptions";
 import { letterOf } from "@/lib/constants";
 import { daysBetween, niceDate, timeAgo } from "@/lib/dates";
 import { floorLabel, NO_AREA, placeList } from "@/lib/places";
@@ -46,10 +47,10 @@ const FILTERS: { key: string; label: string }[] = [
   { key: "resolved", label: "Resolved" },
 ];
 
-export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initialQ, initialFilter, today, me, people, hasSignature = false }: {
+export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initialQ, initialFilter, today, me, people, reprint }: {
   leads: Row[]; notices: (NoticeLite & { id: number; leadId: number })[]; unseen: number[]; campaigns: { id: number; name: string }[];
   campaignId: number | null; initialQ: string; initialFilter: string; today: string;
-  me: number; people: { id: number; name: string; color: string }[]; hasSignature?: boolean;
+  me: number; people: { id: number; name: string; color: string }[]; reprint: ReprintDefaults;
 }) {
   const person = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   // "Contacted" can be narrowed to the ones I contacted myself
@@ -430,7 +431,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
           <div className="mx-auto flex max-w-xl flex-col gap-2 lg:max-w-6xl lg:flex-row lg:items-center lg:gap-4 lg:px-6">
             <div className="flex items-center gap-2 lg:flex-1">
               <span className="min-w-0 flex-1 text-[12px] text-muted lg:text-[13px]"><b className="text-ink">{sel.size} selected</b> · {Object.entries(tally).map(([k, v]) => `${v} × ${k}`).join("  ·  ")}</span>
-              <ReprintSent leads={shown.filter((l) => sel.has(l.id)).map((l) => ({ id: l.id, name: l.name }))} notices={notices} hasSignature={hasSignature} />
+              <ReprintSent leads={shown.filter((l) => sel.has(l.id)).map((l) => ({ id: l.id, name: l.name }))} notices={notices} defaults={reprint} />
             </div>
             <div className="flex gap-2">
               <BulkFlags ids={[...sel]} resolvedView={filter === "resolved"} allStarred={picked.every((p) => p.starred)} onDone={() => setSel(new Set())} />
