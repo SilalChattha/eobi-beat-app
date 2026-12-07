@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function More() {
   const me = await requireMe();
   const items = [
+    { href: "/activity", icon: "list", title: "Recent activity", sub: "Visits, calls, letters and notes by the team" },
     { href: "/import", icon: "upload", title: "Import a list", sub: "Excel or CSV — each file becomes a list" },
     { href: "/settings", icon: "edit", title: "My signature & WhatsApp message", sub: me.signatureDataUrl ? "Signature set" : "No signature yet" },
     { href: "/directory", icon: "shield", title: "Registration check", sub: "Region directory and live CBA checks" },

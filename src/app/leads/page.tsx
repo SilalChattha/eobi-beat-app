@@ -36,7 +36,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     const contacted = ids.length ? (await db.execute<{ c: number; n: number }>(sql`
       select l.campaign_id as c, count(*)::int as n from leads l
       where l.campaign_id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) and l.resolved_at is null
-        and exists (select 1 from activities a where a.lead_id = l.id and a.kind in ('call_out','call_in','visit','whatsapp','info'))
+        and exists (select 1 from activities a where a.lead_id = l.id and a.kind in ('call_out','call_in','visit','visit_in','whatsapp','info'))
       group by l.campaign_id`)).rows : [];
     const unseenIds = await unseenLeadIds(me);
     const unseenRows = unseenIds.length ? await db.select({ c: schema.leads.campaignId }).from(schema.leads).where(inArray(schema.leads.id, unseenIds)) : [];
@@ -73,8 +73,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     // categories are also saved as readable text ("Spoke to manager · Plan B"), which is the simplest thing to match on
     planB: sql<boolean>`exists (select 1 from activities a where a.lead_id = "leads"."id" and a.outcome like '%Plan B%')`,
     // the latest call, visit or WhatsApp: when, how, and by whom
-    lastContact: sql<{ at: string; kind: string; by: number | null } | null>`(select json_build_object('at', a.created_at, 'kind', a.kind, 'by', a.user_id) from activities a where a.lead_id = "leads"."id" and a.kind in ('call_out','call_in','visit','whatsapp','info') order by a.created_at desc limit 1)`,
-    contactedBy: sql<number[]>`(select coalesce(array_agg(distinct a.user_id), '{}') from activities a where a.lead_id = "leads"."id" and a.user_id is not null and a.kind in ('call_out','call_in','visit','whatsapp','info'))`,
+    lastContact: sql<{ at: string; kind: string; by: number | null } | null>`(select json_build_object('at', a.created_at, 'kind', a.kind, 'by', a.user_id) from activities a where a.lead_id = "leads"."id" and a.kind in ('call_out','call_in','visit','visit_in','whatsapp','info') order by a.created_at desc limit 1)`,
+    contactedBy: sql<number[]>`(select coalesce(array_agg(distinct a.user_id), '{}') from activities a where a.lead_id = "leads"."id" and a.user_id is not null and a.kind in ('call_out','call_in','visit','visit_in','whatsapp','info'))`,
   }).from(schema.leads).where(where) : [];
   const ids = rows.map((r) => r.id);
   const ns = ids.length ? await db.select({ id: schema.notices.id, leadId: schema.notices.leadId, type: schema.notices.type, refNo: schema.notices.refNo, issueDate: schema.notices.issueDate, voided: schema.notices.voided })

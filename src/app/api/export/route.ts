@@ -31,6 +31,7 @@ export async function GET(req: Request) {
     const mine = ns.filter((n) => n.leadId === l.id).sort((a, b) => a.issueDate.localeCompare(b.issueDate));
     o["Contact person (app)"] = l.contactPerson;
     o["Phone (app)"] = l.phones;
+    o["Business started (app)"] = dmy(l.businessStarted);
     o["Status (app)"] = statusOf(l.status).label;
     o["Letters issued (app)"] = mine.map((n) => `${n.type} ${n.refNo} ${dmy(n.issueDate)}`).join("; ");
     o["Next follow-up (app)"] = dmy(l.nextFollowUp);

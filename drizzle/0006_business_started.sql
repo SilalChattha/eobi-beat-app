@@ -1,0 +1,1 @@
+ALTER TABLE "leads" ADD COLUMN "business_started" date;

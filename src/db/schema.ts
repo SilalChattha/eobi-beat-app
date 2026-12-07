@@ -88,6 +88,8 @@ export const leads = pgTable("leads", {
   category: text("category").notNull().default(""),
   contactPerson: text("contact_person").notNull().default(""),
   phones: text("phones").notNull().default(""),
+  /** When the business started operating (as told by the owner); EOBI dues run from this date. */
+  businessStarted: date("business_started"),
   insuredPersons: integer("insured_persons"),
   eobiNo: text("eobi_no").notNull().default(""),
   status: text("status").notNull().default("not_visited"),
@@ -110,7 +112,7 @@ export const activities = pgTable("activities", {
   id: serial("id").primaryKey(),
   leadId: integer("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
   userId: integer("user_id").references(() => users.id),
-  kind: text("kind").notNull(), // call_out | call_in | visit | whatsapp | info | note | notice | import
+  kind: text("kind").notNull(), // call_out | call_in | visit (we went) | visit_in (they came) | whatsapp | info | note | notice | import
   outcome: text("outcome").notNull().default(""),
   note: text("note").notNull().default(""),
   meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),

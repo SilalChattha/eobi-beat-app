@@ -43,6 +43,13 @@
       "when": 1796119536501,
       "tag": "0005_directory_finder",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796658628002,
+      "tag": "0006_business_started",
+      "breakpoints": true
     }
   ]
 }

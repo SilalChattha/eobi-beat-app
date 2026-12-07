@@ -34,7 +34,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
     id: schema.leads.id, name: schema.leads.name, address: schema.leads.address, location: schema.leads.location, area: schema.leads.area,
     status: schema.leads.status, nextFollowUp: schema.leads.nextFollowUp, starred: schema.leads.starred, insuredPersons: schema.leads.insuredPersons,
     planB: sql<boolean>`exists (select 1 from activities a where a.lead_id = "leads"."id" and a.outcome like '%Plan B%')`,
-    last: sql<{ at: string; cats: string[] } | null>`(select json_build_object('at', a.created_at, 'cats', coalesce(a.meta->'categories', '[]'::jsonb)) from activities a where a.lead_id = "leads"."id" and a.kind in ('call_out','call_in','visit','whatsapp','info') order by a.created_at desc limit 1)`,
+    last: sql<{ at: string; cats: string[] } | null>`(select json_build_object('at', a.created_at, 'cats', coalesce(a.meta->'categories', '[]'::jsonb)) from activities a where a.lead_id = "leads"."id" and a.kind in ('call_out','call_in','visit','visit_in','whatsapp','info') order by a.created_at desc limit 1)`,
   }).from(schema.leads).where(and(inArray(schema.leads.beatId, me.beatIds), isNull(schema.leads.resolvedAt), c ? sql`${schema.leads.campaignId} = ${c}` : undefined)))
     .map((r) => ({ ...r, nextFollowUp: r.nextFollowUp ?? null, lastContactAt: r.last?.at ?? null, lastOutcome: (r.last?.cats as string[]) ?? [] })) : [];
 

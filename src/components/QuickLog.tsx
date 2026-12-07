@@ -11,7 +11,7 @@ import { newClientId, queueLog } from "@/lib/outbox";
 export type Nearby = { building: string; left?: number; next: { id: number; name: string; where: string }[] };
 
 const KINDS = [
-  { key: "visit", label: "Visit" },
+  { key: "visit", label: "Visit" }, // "visit" (we went to them) or "visit_in" (they came to us), picked below
   { key: "call_out", label: "I called" },
   { key: "call_in", label: "They called" },
   { key: "whatsapp", label: "WhatsApp" },
@@ -56,7 +56,7 @@ const FOLLOWS: { label: string; days: number | null }[] = [
  * next business in the same building that nobody has contacted yet.
  */
 export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
-  lead: { id: number; name: string; status: string; ips?: number | null; contactPerson?: string };
+  lead: { id: number; name: string; status: string; ips?: number | null; contactPerson?: string; phones?: string; businessStarted?: string | null };
   today: string; initialKind: string; nearby?: Nearby; onClose: () => void;
 }) {
   useBackClose(onClose);
@@ -68,11 +68,20 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
     window.addEventListener("popstate", () => setTimeout(() => router.replace(`/leads/${id}`), 0), { once: true });
     window.history.back();
   };
-  const [kind, setKind] = useState(KINDS.some((k) => k.key === initialKind) ? initialKind : "visit");
-  const isCall = kind !== "visit";
+  const [kind, setKind] = useState(KINDS.some((k) => k.key === initialKind) || initialKind === "visit_in" ? initialKind : "visit");
+  const isVisit = kind === "visit" || kind === "visit_in";
+  const cameIn = kind === "visit_in"; // they came to our office
+  const isCall = !isVisit;
   const [who, setWho] = useState<string | null>(null); // a WHO cat, or "none"
   const [noOne, setNoOne] = useState("Not available");  // what "none" means: Not available / No answer / Wrong number
+  // contact & business details: shown filled in, saved to the business if changed
   const [name, setName] = useState(lead.contactPerson ?? "");
+  const [phone, setPhone] = useState(lead.phones ?? "");
+  const [started, setStarted] = useState(lead.businessStarted ?? "");
+  const [details, setDetails] = useState(!lead.contactPerson || !lead.phones);
+  const nameChanged = name.trim() !== (lead.contactPerson ?? "").trim();
+  const phoneChanged = phone.trim() !== (lead.phones ?? "").trim();
+  const startedChanged = started !== (lead.businessStarted ?? "");
   const [outcome, setOutcome] = useState<string | null>(null);
   const [next, setNext] = useState<string[]>([]);
   const [follow, setFollow] = useState<number | null | "pick">(3);
@@ -90,7 +99,7 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
   const suggest = (w: string | null, o: string | null) => {
     const oc = OUTCOMES.find((x) => x.cat === o);
     if (!touchedFollow) setFollow(w === "none" ? 1 : oc ? oc.days : 3);
-    if (!touchedNext) setNext(w === "none" && !isCall ? ["Visit again"] : oc?.then ? [oc.then] : []);
+    if (!touchedNext) setNext(w === "none" && kind === "visit" ? ["Visit again"] : oc?.then ? [oc.then] : []);
   };
   const pickWho = (w: string) => { const v = who === w ? null : w; setWho(v); if (v === "none") setOutcome(null); suggest(v, v === "none" ? null : outcome); };
   const pickOutcome = (o: string) => { const v = outcome === o ? null : o; setOutcome(v); suggest(who, v); };
@@ -103,14 +112,17 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
   const suggested = suggestStatus(cats);
   const showSuggest = !!suggested && suggested !== lead.status;
   const followDate = follow === "pick" ? pickDate : follow === null ? null : addDays(today, follow);
-  const canSave = !!(who || outcome || note.trim() || ips.trim());
-  const kindWord = kind === "visit" ? "visit" : kind === "whatsapp" ? "message" : "call";
+  const canSave = !!(who || outcome || note.trim() || ips.trim() || nameChanged || phoneChanged || startedChanged);
+  const kindWord = isVisit ? "visit" : kind === "whatsapp" ? "message" : "call";
+  const outcomes = cameIn ? OUTCOMES.filter((o) => o.cat !== "Closed / not found") : OUTCOMES;
 
   const save = () => start(async () => {
     const input = {
       leadId: lead.id, kind, categories: cats, note: note.trim(), followUp: followDate,
       insuredPersons: ips.trim() ? Math.max(0, Math.round(Number(ips))) : undefined,
-      contactPerson: who && who !== "none" && name.trim() ? name.trim() : undefined,
+      contactPerson: nameChanged && name.trim() ? name.trim() : undefined,
+      phones: phoneChanged ? phone.trim() : undefined,
+      businessStarted: startedChanged ? (started || null) : undefined,
       status: showSuggest && applyStatus ? suggested : null, clientId: newClientId(), at: new Date().toISOString(),
     };
     let offline = !navigator.onLine;
@@ -176,17 +188,37 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
               </div>
               <div role="radiogroup" aria-label="What kind" className="grid grid-cols-4 gap-1 rounded-xl bg-[#EEF1ED] p-1">
                 {KINDS.map((k) => (
-                  <button key={k.key} role="radio" aria-checked={kind === k.key} onClick={() => setKind(k.key)}
-                    className={`min-h-9 rounded-lg px-1 text-[12px] font-semibold leading-tight ${kind === k.key ? "bg-white text-ink shadow-sm" : "text-soft"}`}>{k.label}</button>
+                  <button key={k.key} role="radio" aria-checked={k.key === "visit" ? isVisit : kind === k.key} onClick={() => { if (!(k.key === "visit" && isVisit)) setKind(k.key); if (k.key !== "visit" && who === "none") setWho(null); }}
+                    className={`min-h-9 rounded-lg px-1 text-[12px] font-semibold leading-tight ${(k.key === "visit" ? isVisit : kind === k.key) ? "bg-white text-ink shadow-sm" : "text-soft"}`}>{k.label}</button>
                 ))}
               </div>
+              {isVisit ? (
+                <div role="radiogroup" aria-label="Who visited" className="grid grid-cols-2 gap-2">
+                  {[
+                    { k: "visit", icon: "pin" as const, label: "We visited them", sub: "At their premises" },
+                    { k: "visit_in", icon: "home" as const, label: "They visited us", sub: "Came to our office" },
+                  ].map((v) => {
+                    const on = kind === v.k;
+                    return (
+                      <button key={v.k} role="radio" aria-checked={on} onClick={() => { setKind(v.k); if (v.k === "visit_in" && who === "none") setWho(null); if (v.k === "visit_in" && outcome === "Closed / not found") setOutcome(null); }}
+                        className={`flex min-h-14 items-center gap-2.5 rounded-xl border-2 px-3 py-2 text-left ${on ? "border-brand bg-brand-wash" : "border-edge bg-white"}`}>
+                        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${on ? "bg-brand text-white" : "bg-[#EEF1ED] text-soft"}`}><Icon name={v.icon} size={16} /></span>
+                        <span className="min-w-0">
+                          <span className="block text-[14px] font-semibold leading-tight">{v.label}</span>
+                          <span className="block text-[11px] leading-tight text-muted">{v.sub}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
 
               {/* 1 · who */}
               <section className="flex flex-col gap-2">
-                {step(1, isCall ? "Who did you speak to?" : "Who did you meet?", !!who)}
-                <div className="grid grid-cols-2 gap-2">
+                {step(1, isCall ? "Who did you speak to?" : cameIn ? "Who came?" : "Who did you meet?", !!who)}
+                <div className={`grid gap-2 ${cameIn ? "grid-cols-3" : "grid-cols-2"}`}>
                   {WHO.map((w) => <button key={w.cat} onClick={() => pickWho(w.cat)} aria-pressed={who === w.cat} className={tile(who === w.cat)}>{w.label}</button>)}
-                  <button onClick={() => pickWho("none")} aria-pressed={who === "none"} className={tile(who === "none")}>{isCall ? "No one" : "No one there"}</button>
+                  {cameIn ? null : <button onClick={() => pickWho("none")} aria-pressed={who === "none"} className={tile(who === "none")}>{isCall ? "No one" : "No one there"}</button>}
                 </div>
                 {who === "none" && isCall ? (
                   <div className="flex gap-1.5">
@@ -195,9 +227,6 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
                     ))}
                   </div>
                 ) : null}
-                {who && who !== "none" ? (
-                  <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Their name (optional)" autoComplete="off" />
-                ) : null}
               </section>
 
               {/* 2 · what happened */}
@@ -205,7 +234,7 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
                 <section className="flex flex-col gap-2">
                   {step(2, "What happened?", !!outcome)}
                   <div className="grid grid-cols-2 gap-2">
-                    {OUTCOMES.map((o) => {
+                    {outcomes.map((o) => {
                       const on = outcome === o.cat;
                       return (
                         <button key={o.cat} onClick={() => pickOutcome(o.cat)} aria-pressed={on}
@@ -244,6 +273,32 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
                 </div>
               </section>
 
+              {/* contact & business details, saved to the business */}
+              <section className="flex flex-col gap-2 rounded-xl border border-edge p-3">
+                <button onClick={() => setDetails(!details)} aria-expanded={details} className="flex items-center gap-2 text-left">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-semibold">Contact &amp; business details</span>
+                    {details ? null : (
+                      <span className="block truncate text-[12px] text-muted">
+                        {[name.trim() || "No contact person", phone.trim() || "no number", started ? `started ${niceDate(started)}` : "start date not set"].join(" · ")}
+                      </span>
+                    )}
+                  </span>
+                  {nameChanged || phoneChanged || startedChanged ? <span className="shrink-0 rounded-full bg-brand-tint px-2 py-0.5 text-[11px] font-semibold text-brand">Updated</span> : null}
+                  <span className="shrink-0 text-[13px] font-semibold text-brand">{details ? "Done" : "Edit"}</span>
+                </button>
+                {details ? (
+                  <div className="flex flex-col gap-2">
+                    <label className="flex flex-col gap-0.5"><span className="label">Contact person</span>
+                      <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name of the person you deal with" autoComplete="off" /></label>
+                    <label className="flex flex-col gap-0.5"><span className="label">Contact number</span>
+                      <input className="input" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="03xx-xxxxxxx" autoComplete="off" /></label>
+                    <label className="flex flex-col gap-0.5"><span className="label">Business started on</span>
+                      <input className="input" type="date" value={started} max={today} onChange={(e) => setStarted(e.target.value)} /></label>
+                  </div>
+                ) : null}
+              </section>
+
               {/* optional details */}
               {more || note || ips ? (
                 <section className="flex flex-col gap-2 rounded-xl bg-paper p-3">
@@ -271,7 +326,7 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
             {/* always-visible save bar with a one-line summary */}
             <div className="safe-bottom flex flex-col gap-1.5 border-t border-line bg-white px-5 pb-3 pt-2.5 lg:rounded-b-3xl lg:px-6">
               <p className="truncate text-center text-[12px] text-muted">
-                {canSave ? [...cats.map(short), followDate ? `follow up ${niceDate(followDate)}` : "no follow-up"].join(" · ") : "Tap who you met to start"}
+                {canSave ? [...(cameIn ? ["Came to office"] : []), ...cats.map(short), followDate ? `follow up ${niceDate(followDate)}` : "no follow-up"].join(" · ") : cameIn ? "Tap who came to start" : "Tap who you met to start"}
               </p>
               <button className="btn btn-primary min-h-12 text-[16px]" disabled={pending || !canSave} onClick={save}>{pending ? "Saving…" : `Save ${kindWord}`}</button>
             </div>

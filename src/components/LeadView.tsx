@@ -18,7 +18,7 @@ import { newClientId, queueLog } from "@/lib/outbox";
 import type { FieldDef } from "@/db/schema";
 
 type Lead = {
-  id: number; name: string; address: string; location: string; area: string; category: string; contactPerson: string; phones: string;
+  id: number; name: string; address: string; location: string; area: string; category: string; contactPerson: string; phones: string; businessStarted: string | null;
   insuredPersons: number | null; eobiNo: string; status: string; nextFollowUp: string | null; followUpNote: string; extra: Record<string, string>;
   starred: boolean; resolvedAt: string | null; resolvedBy: string | null;
 };
@@ -26,7 +26,7 @@ type Act = { id: number; kind: string; outcome: string; note: string; categories
 type Chg = { id: number; field: string; oldValue: string | null; newValue: string | null; userId: number | null; userName: string; userColor: string; at: string };
 type N = { id: number; type: string; refNo: string; issueDate: string; voided: boolean; batchId: number | null };
 
-const CONTACT_WORD: Record<string, string> = { call_out: "Called", call_in: "They called", visit: "Visited", whatsapp: "WhatsApp", info: "Info received" };
+const CONTACT_WORD: Record<string, string> = { call_out: "Called", call_in: "They called", visit: "Visited", visit_in: "They visited us", whatsapp: "WhatsApp", info: "Info received" };
 const ACTION = "flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-1 rounded-[14px] px-0.5 py-2 text-center text-[11px] font-semibold leading-tight tracking-tight";
 const firstPhone = (p: string) => p.split(/[,/;]/)[0].replace(/[^\d+]/g, "");
 const waNumber = (p: string) => { const d = firstPhone(p).replace(/\D/g, ""); return d.startsWith("0") ? "92" + d.slice(1) : d; };
@@ -143,6 +143,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
     { key: "status", label: "Status", value: lead.status },
     { key: "contactPerson", label: "Contact person", value: lead.contactPerson },
     { key: "phones", label: "Phone", value: lead.phones, type: "tel" },
+    { key: "businessStarted", label: "Business started", value: lead.businessStarted ?? "", type: "date" },
     { key: "insuredPersons", label: "IPs (insured persons)", value: lead.insuredPersons?.toString() ?? "", type: "number" },
     { key: "eobiNo", label: "EOBI reg. no.", value: lead.eobiNo },
     { key: "nextFollowUp", label: "Next follow-up", value: lead.nextFollowUp ?? "", type: "date" },
@@ -386,7 +387,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           today={today} refPrefix={office.refPrefix} onClose={(changed) => { setLetterEdit(null); if (changed) router.refresh(); }} />
       ) : null}
       {sending ? <SendWhatsApp lead={{ id: lead.id, name: lead.name, phones: lead.phones }} notices={issued.filter((x) => x.id === sending)} office={office} signoff={signoff} template={waTemplate} onClose={() => { setSending(null); router.refresh(); }} /> : null}
-      {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons, contactPerson: lead.contactPerson }} today={today} initialKind={logOpen.kind} nearby={nearby} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
+      {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons, contactPerson: lead.contactPerson, phones: lead.phones, businessStarted: lead.businessStarted }} today={today} initialKind={logOpen.kind} nearby={nearby} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
     </div>
   );
 }

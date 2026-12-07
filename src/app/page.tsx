@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { ActivityFeed } from "@/components/ActivityFeed";
 import { requireMe } from "@/lib/session";
-import { todayData, myBeats } from "@/lib/server";
+import { todayData, myBeats, recentActivity } from "@/lib/server";
 import { Shell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { Avatar, Empty, StatusPill } from "@/components/ui";
@@ -25,7 +26,7 @@ function greeting() {
 
 export default async function Today() {
   const me = await requireMe();
-  const [d, beats] = await Promise.all([todayData(me), myBeats(me)]);
+  const [d, beats, recent] = await Promise.all([todayData(me), myBeats(me), recentActivity(me, { limit: 6 })]);
   const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Karachi" }).format(new Date());
   const [main, ...rest] = d.campaigns;
   const sinceCard = d.unseen > 0 ? (
@@ -172,6 +173,18 @@ export default async function Today() {
               );
             })}
           </div>
+          {recent.length ? (
+            <>
+              <div className="mt-1 flex items-baseline justify-between lg:mt-3">
+                <h2 className="font-display text-[17px] font-semibold lg:text-[19px]">Recent activity</h2>
+                <Link href="/activity" className="text-[13px] font-semibold text-brand">See all</Link>
+              </div>
+              <div className="card overflow-hidden">
+                <ActivityFeed items={recent} meId={me.id} today={d.today} grouped={false} />
+                <Link href="/activity?k=visits" className="flex min-h-11 items-center justify-center border-t border-line text-[13px] font-semibold text-brand">See all visits</Link>
+              </div>
+            </>
+          ) : null}
           <div className="flex flex-col gap-3 lg:hidden">{letterCard}{starredCard}</div>
         </div>
 

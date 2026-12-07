@@ -24,7 +24,7 @@ type Row = {
   lastContact: { at: string; kind: string; by: number | null } | null; contactedBy: number[];
 };
 
-const CONTACT_WORD: Record<string, string> = { call_out: "Called", call_in: "They called", visit: "Visited", whatsapp: "WhatsApp", info: "Info received" };
+const CONTACT_WORD: Record<string, string> = { call_out: "Called", call_in: "They called", visit: "Visited", visit_in: "They visited us", whatsapp: "WhatsApp", info: "Info received" };
 
 type GroupBy = "building" | "area" | "none";
 type Sub = { key: string; label: string; rows: number[] };

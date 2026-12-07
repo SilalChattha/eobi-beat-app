@@ -34,6 +34,7 @@ export const ACTIVITY_KINDS = [
   { key: "call_out", label: "Call out" },
   { key: "call_in", label: "Call in" },
   { key: "visit", label: "Visit" },
+  { key: "visit_in", label: "They visited us" },
   { key: "whatsapp", label: "WhatsApp" },
   { key: "info", label: "Info" },
 ] as const;
@@ -74,6 +75,7 @@ export const LEAD_FIELDS = [
   { key: "category", label: "Category" },
   { key: "contactPerson", label: "Contact person" },
   { key: "phones", label: "Phone" },
+  { key: "businessStarted", label: "Business started" },
   { key: "insuredPersons", label: "IPs (insured persons)" },
   { key: "eobiNo", label: "EOBI reg. no." },
   { key: "status", label: "Status" },

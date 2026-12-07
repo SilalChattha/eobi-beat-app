@@ -7,7 +7,7 @@ import { todayPK } from "./dates";
 
 const { leads, changes, activities, leadViews, presence, mentions, users, beatMembers, notices, campaigns } = schema;
 
-export const EDITABLE = ["name", "address", "location", "area", "category", "contactPerson", "phones", "insuredPersons", "eobiNo", "status", "nextFollowUp", "followUpNote"] as const;
+export const EDITABLE = ["name", "address", "location", "area", "category", "contactPerson", "phones", "businessStarted", "insuredPersons", "eobiNo", "status", "nextFollowUp", "followUpNote"] as const;
 export type Editable = (typeof EDITABLE)[number];
 export type LeadPatch = Partial<Record<Editable, string | number | null>> & { extra?: Record<string, string> };
 
@@ -28,7 +28,7 @@ export async function applyPatch(me: Me, leadId: number, patch: LeadPatch) {
     if (!(k in patch)) continue;
     let v = patch[k];
     if (k === "insuredPersons") v = v === "" || v === null || v === undefined ? null : Number(v);
-    if (k === "nextFollowUp") v = v ? String(v) : null;
+    if (k === "nextFollowUp" || k === "businessStarted") v = v ? String(v) : null;
     if (norm(lead[k]) === norm(v)) continue;
     set[k] = v;
     rows.push({ leadId, userId: me.id, field: k, oldValue: norm(lead[k]) || null, newValue: norm(v) || null });
@@ -51,8 +51,8 @@ export async function applyPatch(me: Me, leadId: number, patch: LeadPatch) {
 export type LogInput = {
   leadId: number; kind: string; outcome?: string; note?: string; categories?: string[]; insuredPersons?: number | null;
   followUp?: string | null; status?: string | null; clientId?: string; at?: string;
-  /** name of the person they met, saved on the business if given */
-  contactPerson?: string;
+  /** contact details edited while logging, saved on the business if given */
+  contactPerson?: string; phones?: string; businessStarted?: string | null;
 };
 
 export async function logActivity(me: Me, input: LogInput) {
@@ -71,6 +71,8 @@ export async function logActivity(me: Me, input: LogInput) {
   if (input.insuredPersons !== undefined && input.insuredPersons !== null && input.insuredPersons !== lead.insuredPersons) patch.insuredPersons = input.insuredPersons;
   const cp = input.contactPerson?.trim().slice(0, 120);
   if (cp && cp !== lead.contactPerson) patch.contactPerson = cp;
+  if (input.phones !== undefined && input.phones.trim().slice(0, 120) !== lead.phones) patch.phones = input.phones.trim().slice(0, 120);
+  if (input.businessStarted !== undefined && (input.businessStarted === null || /^\d{4}-\d{2}-\d{2}$/.test(input.businessStarted))) patch.businessStarted = input.businessStarted;
   if (Object.keys(patch).length) await applyPatch(me, lead.id, patch);
   await db.update(leads).set({ updatedAt: new Date(), updatedBy: me.id }).where(eq(leads.id, lead.id));
   // @mentions: match "@Firstname" against other members of the beat
@@ -82,6 +84,36 @@ export async function logActivity(me: Me, input: LogInput) {
   }
   return { id: inserted[0].id };
 }
+
+/** Kinds of activity in each filter of the activity feed. */
+export const FEED_KINDS: Record<string, string[]> = {
+  visits: ["visit", "visit_in"],
+  calls: ["call_out", "call_in", "whatsapp"],
+  notices: ["notice"],
+  notes: ["note", "info"],
+};
+
+/** Latest activity across my beats, newest first: visits, calls, letters, notes (not imports). */
+export async function recentActivity(me: Me, opts: { kind?: string; mine?: boolean; limit?: number } = {}) {
+  if (!me.beatIds.length) return [];
+  const kinds = opts.kind && FEED_KINDS[opts.kind] ? FEED_KINDS[opts.kind] : [...Object.values(FEED_KINDS).flat(), "resolved", "reopened"];
+  const rows = await db.select({
+    id: activities.id, kind: activities.kind, outcome: activities.outcome, note: activities.note, meta: activities.meta, at: activities.createdAt,
+    userId: activities.userId, userName: users.name, userColor: users.color,
+    leadId: leads.id, leadName: leads.name, location: leads.location, area: leads.area,
+  }).from(activities)
+    .innerJoin(leads, eq(leads.id, activities.leadId))
+    .leftJoin(users, eq(users.id, activities.userId))
+    .where(and(inArray(leads.beatId, me.beatIds), inArray(activities.kind, kinds), opts.mine ? eq(activities.userId, me.id) : undefined))
+    .orderBy(desc(activities.createdAt), desc(activities.id))
+    .limit(Math.min(Math.max(opts.limit ?? 50, 1), 500));
+  return rows.map((r) => ({
+    ...r, at: r.at.toISOString(),
+    categories: Array.isArray(r.meta?.categories) ? (r.meta.categories as string[]) : [],
+    where: [r.location, r.area].filter(Boolean).join(" · "),
+  }));
+}
+export type FeedItem = Awaited<ReturnType<typeof recentActivity>>[number];
 
 export async function markSeen(me: Me, leadId: number) {
   await db.insert(leadViews).values({ userId: me.id, leadId, seenAt: new Date() })

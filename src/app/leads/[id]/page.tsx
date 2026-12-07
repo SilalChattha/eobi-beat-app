@@ -21,7 +21,7 @@ async function sameBuilding(lead: { id: number; campaignId: number | null }) {
   const peers = rows.filter((r) => r.id !== lead.id && places.get(r.id)!.building === me.building);
   if (!peers.length) return { building: me.building, next: [] };
   const done = new Set((await db.selectDistinct({ id: schema.activities.leadId }).from(schema.activities)
-    .where(and(inArray(schema.activities.leadId, peers.map((p) => p.id)), sql`${schema.activities.kind} in ('call_out','call_in','visit','whatsapp','info')`))).map((r) => r.id));
+    .where(and(inArray(schema.activities.leadId, peers.map((p) => p.id)), sql`${schema.activities.kind} in ('call_out','call_in','visit','visit_in','whatsapp','info')`))).map((r) => r.id));
   const todo = peers.filter((p) => !done.has(p.id)).sort((a, b) => places.get(a.id)!.sort - places.get(b.id)!.sort || a.name.localeCompare(b.name));
   // carry on upwards from this floor, then wrap round to the floors below
   const after = todo.filter((p) => places.get(p.id)!.sort >= me.sort);
@@ -53,7 +53,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       today={todayPK()}
       lead={{
         id: f.lead.id, name: f.lead.name, address: f.lead.address, location: f.lead.location, area: f.lead.area, category: f.lead.category,
-        contactPerson: f.lead.contactPerson, phones: f.lead.phones, insuredPersons: f.lead.insuredPersons, eobiNo: f.lead.eobiNo,
+        contactPerson: f.lead.contactPerson, phones: f.lead.phones, businessStarted: f.lead.businessStarted, insuredPersons: f.lead.insuredPersons, eobiNo: f.lead.eobiNo,
         status: f.lead.status, nextFollowUp: f.lead.nextFollowUp, followUpNote: f.lead.followUpNote, extra: f.lead.extra,
         starred: f.lead.starred, resolvedAt: f.lead.resolvedAt ? iso(f.lead.resolvedAt) : null,
         resolvedBy: f.lead.resolvedBy ? (f.members.find((m) => m.id === f.lead.resolvedBy)?.name ?? "a colleague") : null,
