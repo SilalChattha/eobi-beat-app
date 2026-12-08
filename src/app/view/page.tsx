@@ -10,7 +10,7 @@ export default async function View({ searchParams }: { searchParams: Promise<{ s
   const sp = await searchParams;
   const src = sp.src ?? "";
   // only the app's own notice PDFs
-  if (!/^\/api\/notices\/[\w/?=&%.,-]+$/.test(src)) notFound();
+  if (!/^\/api\/notices\/[\w/?=&%.,+-]+$/.test(src)) notFound();
   const back = sp.back && sp.back.startsWith("/") && !sp.back.startsWith("//") ? sp.back : "/";
   return <PdfViewer src={src} name={(sp.name ?? "EOBI notice").slice(0, 120)} back={back} />;
 }

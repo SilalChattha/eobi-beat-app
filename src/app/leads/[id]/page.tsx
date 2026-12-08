@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireMe } from "@/lib/session";
-import { defaultFooter, leadFile, officesForLeads } from "@/lib/server";
+import { defaultFooter, footerDefaults, leadFile, officesForLeads, teamFor } from "@/lib/server";
 import { LeadView } from "@/components/LeadView";
 import { todayPK } from "@/lib/dates";
 import { Shell } from "@/components/AppShell";
@@ -46,6 +46,11 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const [lastCheck] = await db.select({ id: schema.cbaChecks.id, status: schema.cbaChecks.status, result: schema.cbaChecks.result, doneAt: schema.cbaChecks.doneAt })
     .from(schema.cbaChecks).where(eq(schema.cbaChecks.leadId, f.lead.id)).orderBy(desc(schema.cbaChecks.id)).limit(1);
   const cbaOnline = (await helperStatus()).cbaOnline;
+  // which letters were issued signed / with an area officer (letters recorded from paper have neither)
+  const batchIds = [...new Set(f.notices.map((n) => n.batchId).filter((x): x is number => !!x))];
+  const batches = new Map((batchIds.length ? await db.select({ id: schema.noticeBatches.id, signedBy: schema.noticeBatches.signedBy, officerName: schema.noticeBatches.officerName })
+    .from(schema.noticeBatches).where(inArray(schema.noticeBatches.id, batchIds)) : []).map((b) => [b.id, b]));
+  const team = await teamFor(me);
   return (
     <Shell bottomNav={false}>
     <LeadView
@@ -60,7 +65,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       }}
       fieldDefs={f.campaign?.fieldDefs ?? []}
       campaignName={f.campaign?.name ?? ""}
-      notices={f.notices.map((n) => ({ id: n.id, type: n.type, refNo: n.refNo, issueDate: n.issueDate, voided: n.voided, batchId: n.batchId }))}
+      notices={f.notices.map((n) => ({ id: n.id, type: n.type, refNo: n.refNo, issueDate: n.issueDate, voided: n.voided, batchId: n.batchId, signed: !!(n.batchId && batches.get(n.batchId)?.signedBy), footer: !!(n.batchId && batches.get(n.batchId)?.officerName) }))}
+      reprint={{ hasSignature: !!me.signatureDataUrl, ...footerDefaults(me), team }}
       activities={f.activities.map((x) => ({ id: x.a.id, kind: x.a.kind, outcome: x.a.outcome, note: x.a.note, categories: Array.isArray(x.a.meta?.categories) ? (x.a.meta.categories as string[]) : [], userId: x.a.userId, userName: x.userName ?? "Someone", userColor: x.userColor ?? "#5B675F", at: iso(x.a.createdAt) }))}
       changes={f.changes.map((x) => ({ id: x.c.id, field: x.c.field, oldValue: x.c.oldValue, newValue: x.c.newValue, userId: x.c.userId, userName: x.userName ?? "Someone", userColor: x.userColor ?? "#5B675F", at: iso(x.c.createdAt) }))}
       seenAt={f.seenAt}

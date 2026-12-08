@@ -9,6 +9,7 @@ import { Live } from "./Live";
 import { QuickLog, short, type Nearby } from "./QuickLog";
 import { RegistrationCard } from "./RegistrationCard";
 import { SendWhatsApp } from "./SendWhatsApp";
+import { ReprintOptions, reprintQuery, useReprintOptions, type ReprintDefaults } from "./ReprintOptions";
 import { NoticeEditor } from "./NoticeEditor";
 import { markSeenAction, updateLeadAction, logActivityAction, flagLeadsAction } from "@/app/actions";
 import { ACTIVITY_KINDS, LETTERS, STATUSES, fieldLabel, statusOf, letterOf } from "@/lib/constants";
@@ -24,7 +25,7 @@ type Lead = {
 };
 type Act = { id: number; kind: string; outcome: string; note: string; categories: string[]; userId: number | null; userName: string; userColor: string; at: string };
 type Chg = { id: number; field: string; oldValue: string | null; newValue: string | null; userId: number | null; userName: string; userColor: string; at: string };
-type N = { id: number; type: string; refNo: string; issueDate: string; voided: boolean; batchId: number | null };
+type N = { id: number; type: string; refNo: string; issueDate: string; voided: boolean; batchId: number | null; signed?: boolean; footer?: boolean };
 
 const CONTACT_WORD: Record<string, string> = { call_out: "Called", call_in: "They called", visit: "Visited", visit_in: "They visited us", whatsapp: "WhatsApp", info: "Info received" };
 const ACTION = "flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-1 rounded-[14px] px-0.5 py-2 text-center text-[11px] font-semibold leading-tight tracking-tight";
@@ -38,12 +39,17 @@ const display = (field: string, v: string | null) => {
   return v;
 };
 
-export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff, waTemplate, nearby, lastCheck, cbaOnline }: {
+export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff, waTemplate, nearby, lastCheck, cbaOnline, reprint }: {
   me: { id: number; name: string; color: string }; today: string; lead: Lead; fieldDefs: FieldDef[]; campaignName: string;
   notices: N[]; activities: Act[]; changes: Chg[]; seenAt: string; members: { id: number; name: string; color: string }[];
   office: { name: string; refPrefix: string }; signoff: { name: string; cell: string }; waTemplate: string | null; nearby?: Nearby;
-  lastCheck: Parameters<typeof RegistrationCard>[0]["lastCheck"]; cbaOnline: boolean;
+  lastCheck: Parameters<typeof RegistrationCard>[0]["lastCheck"]; cbaOnline: boolean; reprint: ReprintDefaults;
 }) {
+  // Old letters (e.g. recorded from paper) have no signature / area officer on record: add mine when viewing or sharing.
+  const [ropts, setRopts] = useReprintOptions(reprint);
+  const lacks = (n: N) => !n.signed || !n.footer;
+  const pdfQ = (n: N) => (lacks(n) ? reprintQuery(ropts, reprint.hasSignature) : "");
+  const willSign = reprint.hasSignature && ropts.sign;
   const [sending, setSending] = useState<number | null>(null);
   const [letterEdit, setLetterEdit] = useState<string | null>(null);
   const issued = notices.filter((x) => !x.voided);
@@ -237,6 +243,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           {sentList.length ? (
             <div className="flex flex-col gap-2">
               <span className="label">Sent</span>
+              {sentList.some(({ n }) => lacks(n)) ? <ReprintOptions d={reprint} o={ropts} set={setRopts} collapsible /> : null}
               {sentList.map(({ L, n }, i) => (
                 <div key={n.id} className={`flex flex-col gap-2 rounded-xl border p-3 ${i === 0 ? "border-edge bg-white" : "border-line bg-paper"}`}>
                   <div className="flex items-start gap-2.5">
@@ -244,11 +251,12 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
                     <span className="min-w-0 flex-1">
                       <span className="block text-[14px] font-semibold">{L.label}</span>
                       <span className="block text-[12px] text-muted">Ref {n.refNo} · {dmy(n.issueDate)}{n.batchId ? "" : " · recorded"}</span>
+                      {!n.signed ? <span className={`mt-1 inline-block rounded-md px-1.5 py-px text-[11px] font-semibold ${willSign ? "bg-brand-tint text-brand" : "bg-[#FFF1D6] text-[#7A4300]"}`}>{willSign ? "Your signature will be added" : "Unsigned"}</span> : null}
                     </span>
                     <button onClick={() => setLetterEdit(L.key)} aria-label={`Edit ${L.label}`} className="btn btn-ghost min-h-9 w-9 shrink-0 p-0"><Icon name="edit" size={15} /></button>
                   </div>
                   <div className="flex gap-2">
-                    <Link href={pdfView(`/api/notices/letter/${n.id}`, `EOBI ${L.label} ${n.refNo} - ${lead.name}`, `/leads/${lead.id}`)} className="btn btn-ghost min-h-10 flex-1 gap-1.5 px-3 text-[13px]"><Icon name="doc" size={16} />View PDF</Link>
+                    <Link href={pdfView(`/api/notices/letter/${n.id}${pdfQ(n) ? "?" + pdfQ(n) : ""}`, `EOBI ${L.label} ${n.refNo} - ${lead.name}`, `/leads/${lead.id}`)} className="btn btn-ghost min-h-10 flex-1 gap-1.5 px-3 text-[13px]"><Icon name="doc" size={16} />View PDF</Link>
                     <button onClick={() => setSending(n.id)} className="btn min-h-10 flex-[1.4] gap-1.5 border border-[#25D366]/40 bg-[#E9FBEF] px-3 text-[13px] text-[#0B6B34]"><Icon name="whatsapp" size={16} />Send on WhatsApp</button>
                   </div>
                 </div>
@@ -386,7 +394,10 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
         <NoticeEditor leadId={lead.id} type={letterEdit} notice={(() => { const n = issued.filter((x) => x.type === letterEdit).sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0]; return n ? { id: n.id, type: n.type, refNo: n.refNo, issueDate: n.issueDate } : null; })()}
           today={today} refPrefix={office.refPrefix} onClose={(changed) => { setLetterEdit(null); if (changed) router.refresh(); }} />
       ) : null}
-      {sending ? <SendWhatsApp lead={{ id: lead.id, name: lead.name, phones: lead.phones }} notices={issued.filter((x) => x.id === sending)} office={office} signoff={signoff} template={waTemplate} onClose={() => { setSending(null); router.refresh(); }} /> : null}
+      {sending ? <SendWhatsApp lead={{ id: lead.id, name: lead.name, phones: lead.phones }} notices={issued.filter((x) => x.id === sending)} office={office} signoff={signoff} template={waTemplate}
+        pdfQuery={(() => { const n = issued.find((x) => x.id === sending); return n ? pdfQ(n) : ""; })()}
+        printWith={(() => { const n = issued.find((x) => x.id === sending); return n && lacks(n) ? <ReprintOptions d={reprint} o={ropts} set={setRopts} collapsible /> : null; })()}
+        onClose={() => { setSending(null); router.refresh(); }} /> : null}
       {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons, contactPerson: lead.contactPerson, phones: lead.phones, businessStarted: lead.businessStarted }} today={today} initialKind={logOpen.kind} nearby={nearby} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
     </div>
   );

@@ -39,12 +39,16 @@ export function toWhatsApp(raw: string): { wa: string; mobile: boolean } | null 
 
 const splitPhones = (p: string) => p.split(/[,;/\n]| or /i).map((x) => x.trim()).filter((x) => x.replace(/\D/g, "").length >= 7);
 
-export function SendWhatsApp({ lead, notices, office, signoff, template, onClose }: {
+export function SendWhatsApp({ lead, notices, office, signoff, template, pdfQuery = "", printWith = null, onClose }: {
   lead: { id: number; name: string; phones: string };
   notices: N[];
   office: { name: string; refPrefix: string };
   signoff: { name: string; cell: string };
   template?: string | null;
+  /** extra options for the letter route, e.g. "sign=1&fn=…" for an old letter with no signature on record */
+  pdfQuery?: string;
+  /** the signature / area officer choices, shown when the letter has none on record */
+  printWith?: React.ReactNode;
   onClose: () => void;
 }) {
   useBackClose(onClose);
@@ -87,14 +91,14 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
     if (!n) return;
     let stop = false;
     setFile(null); setLoadErr("");
-    fetch(`/api/notices/letter/${n.id}`, { cache: "no-store" }).then(async (r) => {
+    fetch(`/api/notices/letter/${n.id}${pdfQuery ? "?" + pdfQuery : ""}`, { cache: "no-store" }).then(async (r) => {
       if (!r.ok) throw new Error(`${r.status}`);
       const blob = await r.blob();
       const name = safePdfName(`EOBI ${label} ${n.refNo} - ${lead.name}`);
       if (!stop) setFile(new File([blob], name, { type: "application/pdf" }));
     }).catch((e) => !stop && setLoadErr(`Couldn't prepare the PDF${(e as Error).message ? ` (${(e as Error).message})` : ""}. Check your connection.`));
     return () => { stop = true; };
-  }, [n?.id, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [n?.id, reload, pdfQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canShareFiles = typeof navigator !== "undefined" && !!file && !!navigator.canShare?.({ files: [file] });
   // where they are: 1 = send the message, 2 = attach the PDF, 3 = done
@@ -146,6 +150,7 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, onClose
           </div>
           <button onClick={onClose} aria-label="Close" className="btn btn-ghost min-h-10 w-10 shrink-0 p-0"><Icon name="x" size={18} /></button>
         </div>
+        {printWith && step !== 3 ? printWith : null}
 
         {step === 3 ? (
           <div className="flex flex-col items-center gap-3 rounded-2xl bg-[#EEF9F1] px-4 py-6 text-center">
