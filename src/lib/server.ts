@@ -162,8 +162,11 @@ export async function todayData(me: Me) {
   const camps = await campaignsFor(me);
   const counts = await db.select({ campaignId: leads.campaignId, status: leads.status, n: sql<number>`count(*)::int` })
     .from(leads).where(beatFilter).groupBy(leads.campaignId, leads.status);
+  // follow-ups due, only for businesses someone has actually been in touch with (call, visit, WhatsApp, info);
+  // letters issued in bulk also set a follow-up date, and those would bury the real ones
   const due = await db.select().from(leads)
-    .where(and(beatFilter, sql`${leads.nextFollowUp} is not null and ${leads.nextFollowUp} <= ${today}`))
+    .where(and(beatFilter, sql`${leads.nextFollowUp} is not null and ${leads.nextFollowUp} <= ${today}`,
+      sql`exists (select 1 from activities a where a.lead_id = ${leads.id} and a.kind in ('call_out','call_in','visit','visit_in','whatsapp','info'))`))
     .orderBy(asc(leads.nextFollowUp)).limit(25);
   const starred = await db.select().from(leads).where(and(beatFilter, eq(leads.starred, true))).orderBy(desc(leads.updatedAt)).limit(12);
   const unseenIds = await unseenLeadIds(me);

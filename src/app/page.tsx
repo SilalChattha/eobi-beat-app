@@ -149,7 +149,7 @@ export default async function Today() {
             <h2 className="font-display text-[17px] font-semibold lg:text-[19px]">Needs you today</h2>
             <span className="text-[13px] text-muted">{d.due.length}</span>
           </div>
-          {d.due.length === 0 ? <p className="card p-4 text-[13px] text-muted">Nothing due. Follow-ups you set when logging calls show up here.</p> : null}
+          {d.due.length === 0 ? <p className="card p-4 text-[13px] text-muted">Nothing due. Follow-ups for businesses you&apos;ve called, visited or messaged show up here.</p> : null}
           <div className="flex flex-col gap-3 lg:card lg:gap-0 lg:overflow-hidden">
             {d.due.map((l) => {
               const late = l.nextFollowUp ? daysBetween(l.nextFollowUp, d.today) : 0;
