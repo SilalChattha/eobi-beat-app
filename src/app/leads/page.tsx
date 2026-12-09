@@ -70,6 +70,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     phones: schema.leads.phones, status: schema.leads.status, nextFollowUp: schema.leads.nextFollowUp, campaignId: schema.leads.campaignId,
     contactPerson: schema.leads.contactPerson, eobiNo: schema.leads.eobiNo, rowIndex: schema.leads.rowIndex,
     starred: schema.leads.starred, resolved: sql<boolean>`${schema.leads.resolvedAt} is not null`, insuredPersons: schema.leads.insuredPersons,
+    extra: schema.leads.extra, // the sheet's own columns, for ranking / filtering targets
     // categories are also saved as readable text ("Spoke to manager · Plan B"), which is the simplest thing to match on
     planB: sql<boolean>`exists (select 1 from activities a where a.lead_id = "leads"."id" and a.outcome like '%Plan B%')`,
     // the latest call, visit or WhatsApp: when, how, and by whom
@@ -96,6 +97,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         me={me.id}
         reprint={{ hasSignature: !!me.signatureDataUrl, ...footerDefaults(me), team: await teamFor(me) }}
         people={people}
+        defs={Object.fromEntries(camps.map((c) => [c.id, c.fieldDefs.map((d) => ({ key: d.key, label: d.label }))]))}
       />
     </Shell>
   );

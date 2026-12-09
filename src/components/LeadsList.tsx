@@ -12,6 +12,8 @@ import type { ReprintDefaults } from "./ReprintOptions";
 import { letterOf } from "@/lib/constants";
 import { daysBetween, niceDate, timeAgo } from "@/lib/dates";
 import { floorLabel, NO_AREA, placeList } from "@/lib/places";
+import { columns, describe, matches, NO_TARGETS, num, reader, ruleSet, type FieldDefLite, type Targets } from "@/lib/targets";
+import { TargetsSheet } from "./TargetsSheet";
 
 const TITLES: Record<string, string> = { due: "Letters due", unseen: "New from team", followup: "Follow-ups due" };
 const COLS = "lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_150px_120px_90px]";
@@ -20,7 +22,7 @@ const COLS_SEL = "lg:grid-cols-[24px_minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.
 type Row = {
   id: number; name: string; address: string; location: string; area: string; phones: string; status: string;
   nextFollowUp: string | null; campaignId: number | null; contactPerson: string; eobiNo: string; rowIndex: number;
-  starred: boolean; resolved: boolean; planB: boolean; insuredPersons: number | null;
+  starred: boolean; resolved: boolean; planB: boolean; insuredPersons: number | null; extra: Record<string, string>;
   lastContact: { at: string; kind: string; by: number | null } | null; contactedBy: number[];
 };
 
@@ -47,11 +49,27 @@ const FILTERS: { key: string; label: string }[] = [
   { key: "resolved", label: "Resolved" },
 ];
 
-export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initialQ, initialFilter, today, me, people, reprint }: {
+export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initialQ, initialFilter, today, me, people, reprint, defs = {} }: {
   leads: Row[]; notices: (NoticeLite & { id: number; leadId: number })[]; unseen: number[]; campaigns: { id: number; name: string }[];
   campaignId: number | null; initialQ: string; initialFilter: string; today: string;
-  me: number; people: { id: number; name: string; color: string }[]; reprint: ReprintDefaults;
+  me: number; people: { id: number; name: string; color: string }[]; reprint: ReprintDefaults; defs?: Record<number, FieldDefLite[]>;
 }) {
+  // High-value targets: rank / filter by any column of the uploaded sheet; remembered per list on this device
+  const tKey = `beat-targets:${campaignId ?? "all"}`;
+  const [targets, setTargetsState] = useState<Targets>(NO_TARGETS);
+  const [tSheet, setTSheet] = useState(false);
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem(tKey) ?? "null"); if (v && Array.isArray(v.rules)) setTargetsState(v); } catch { /* none */ } }, [tKey]);
+  const setTargets = (t: Targets) => { setTargetsState(t); try { localStorage.setItem(tKey, JSON.stringify(t)); } catch { /* full */ } };
+  const read = useMemo(() => reader(defs), [defs]);
+  const cols = useMemo(() => columns(leads.filter((l) => !l.resolved), defs), [leads, defs]);
+  const tRules = useMemo(() => (targets.on ? targets.rules.filter(ruleSet) : []), [targets]);
+  const rankCol = targets.on && targets.rank && cols.some((c) => c.id === targets.rank) ? targets.rank : null;
+  const rankLabel = rankCol ? cols.find((c) => c.id === rankCol)?.label ?? "" : "";
+  const value = useMemo(() => {
+    const m = new Map<number, number | null>();
+    if (rankCol) for (const l of leads) m.set(l.id, num(read(l, rankCol)));
+    return m;
+  }, [leads, rankCol, read]);
   const person = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   // "Contacted" can be narrowed to the ones I contacted myself
   const [mine, setMine] = useState(false);
@@ -86,7 +104,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
     return { ...l, next: nx.type, refs: ns.map((n) => n.refNo).join(" "), letterDue, unseen: unseenSet.has(l.id) };
   }), [leads, byLead, unseenSet, today]);
 
-  const shown = useMemo(() => {
+  const base = useMemo(() => {
     const term = q.trim().toLowerCase();
     const digits = term.replace(/\D/g, "");
     return enriched.filter((l) => {
@@ -111,9 +129,15 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         case "all": return true;
         default: return l.status === filter;
       }
-    }).sort((a, b) => {
+    });
+  }, [enriched, q, filter, today, mine, me]);
+  const countTargets = useMemo(() => (t: Targets) => base.filter((l) => matches(l, t.rules.filter(ruleSet), read)).length, [base, read]);
+
+  const shown = useMemo(() => {
+    const val = (id: number) => value.get(id) ?? -Infinity;
+    return base.filter((l) => !tRules.length || matches(l, tRules, read)).sort((a, b) => {
       const pa = places.get(a.id)!, pb = places.get(b.id)!;
-      if (groupBy === "none") return a.name.localeCompare(b.name);
+      if (groupBy === "none") return (rankCol ? val(b.id) - val(a.id) : 0) || a.name.localeCompare(b.name);
       const unk = (p: typeof pa) => Number(p.vicinity === NO_AREA);
       if (groupBy === "building") // biggest buildings first, then businesses not in a building by area, "Area not known" last
         return Number(!pa.building) - Number(!pb.building)
@@ -125,7 +149,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
         || Number(!pa.building) - Number(!pb.building) || (counts.b.get(pb.building) ?? 0) - (counts.b.get(pa.building) ?? 0) || pa.building.localeCompare(pb.building)
         || pa.sort - pb.sort || a.name.localeCompare(b.name);
     });
-  }, [enriched, q, filter, today, places, groupBy, counts, mine, me]);
+  }, [base, tRules, read, places, groupBy, counts, rankCol, value]);
 
   /** Building mode: building → floors. Area mode: vicinity → buildings. Businesses outside a building group by vicinity. */
   const groupList = useMemo<Group[]>(() => {
@@ -155,8 +179,11 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
     }
     // a building with one floor (or floors unknown) doesn't need floor headings
     for (const g of out.values()) if (g.subs.length === 1 && (groupBy === "building" || g.subs[0].key === "~")) g.subs = [];
+    // ranked: the buildings / areas worth most come first (floors inside keep their walking order)
+    if (rankCol) return [...out.values()].sort((a, b) => groupValue(b.ids) - groupValue(a.ids));
     return [...out.values()];
-  }, [shown, places, groupBy]);
+  }, [shown, places, groupBy, rankCol]); // eslint-disable-line react-hooks/exhaustive-deps
+  function groupValue(ids: number[]) { return ids.reduce((s, id) => s + (value.get(id) ?? 0), 0); }
   const byId = useMemo(() => new Map(enriched.map((l) => [l.id, l])), [enriched]);
   const rowsOf = (ids: number[]) => ids.map((id) => byId.get(id)!).filter(Boolean);
   // show a page at a time: cut the grouped list after `limit` rows
@@ -298,6 +325,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
                   {l.phones ? <span className="block truncate text-[12px] text-muted">{l.phones}</span> : null}
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1 lg:items-start">
+                  {rankCol ? <span title={rankLabel} className="rounded-md bg-[#FFF1D6] px-1.5 py-px text-[11px] font-bold text-[#7A4300]">{value.get(l.id) ?? "—"}</span> : null}
                   {l.resolved ? <span className="inline-flex items-center gap-1 rounded-md bg-[#F1F3F0] px-2 py-0.5 text-[11px] font-semibold text-muted"><Icon name="resolve" size={12} />Resolved</span> : <StatusPill status={l.status} />}
                   {l.next ? <span className="text-[11px] text-muted lg:hidden">Next: <b className="font-semibold text-ink">{letterOf(l.next).short}</b></span> : null}
                 </span>
@@ -329,6 +357,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
             )}
           </div>
           <div className="flex gap-2">
+            <button onClick={() => setTSheet(true)} aria-label="High-value targets" className={`btn min-h-10 gap-1.5 px-3 text-[13px] ${targets.on ? "btn-primary" : "btn-ghost"}`}><Icon name="radar" size={18} />Targets</button>
             {campaignId ? <a href={`/api/export?campaignId=${campaignId}`} className="btn btn-ghost min-h-10 px-3 text-[13px]" aria-label="Export to Excel"><Icon name="download" size={18} /></a> : null}
           </div>
         </div>
@@ -363,6 +392,18 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
           </div>
         </div>
       ) : null}
+      {targets.on ? (
+        <div className="mx-5 mb-2 flex items-start gap-2.5 rounded-xl border border-[#E8C77A] bg-[#FFF8E8] px-3 py-2.5 lg:mx-0">
+          <Icon name="radar" size={18} className="mt-0.5 shrink-0 text-[#7A4300]" />
+          <button onClick={() => setTSheet(true)} className="min-w-0 flex-1 text-left">
+            <span className="block text-[13px] font-semibold text-ink">Targets · {shown.length.toLocaleString()} {shown.length === 1 ? "business" : "businesses"}</span>
+            <span className="block text-[12px] leading-snug text-soft">{[rankLabel ? `Ranked by ${rankLabel}` : "", ...tRules.map((r) => describe(r, cols))].filter(Boolean).join(" · ") || "No conditions"}</span>
+          </button>
+          <button onClick={() => setTSheet(true)} className="shrink-0 text-[13px] font-semibold text-brand">Edit</button>
+          <button onClick={() => setTargets({ ...targets, on: false })} className="shrink-0 text-[13px] font-semibold text-muted">Off</button>
+        </div>
+      ) : null}
+      {tSheet ? <TargetsSheet cols={cols} value={targets} count={countTargets} total={base.length} onApply={setTargets} onClose={() => setTSheet(false)} /> : null}
       <div className="mx-5 mb-2 flex items-center gap-2 lg:mx-0">
         <span className="text-[12px] font-semibold text-muted">Group by</span>
         <div role="radiogroup" aria-label="Group by" className="flex rounded-lg bg-[#E9ECE8] p-0.5">
@@ -397,7 +438,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
                 <button onClick={() => flip(g.key)} aria-expanded={!isClosed(g.key)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                   <Icon name="chevron" size={16} className={`shrink-0 text-soft transition-transform ${isClosed(g.key) ? "-rotate-90" : ""}`} />
                   <span className="min-w-0">
-                    <span className="block truncate text-[12px] font-bold uppercase tracking-wide text-soft lg:text-[11px]">{g.title} · {all.length}</span>
+                    <span className="block truncate text-[12px] font-bold uppercase tracking-wide text-soft lg:text-[11px]">{g.title} · {all.length}{rankCol ? <span className="ml-1.5 rounded bg-[#FFF1D6] px-1 normal-case tracking-normal text-[#7A4300]">total {Math.round(groupValue(all.map((r) => r.id)) * 10) / 10}</span> : null}</span>
                     {g.sub ? <span className="block truncate text-[11px] text-muted">{g.sub}</span> : null}
                   </span>
                 </button>
