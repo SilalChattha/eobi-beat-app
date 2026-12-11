@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql, getTableColumns } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Me } from "./session";
 import { canSeeBeat } from "./session";
@@ -164,10 +164,21 @@ export async function todayData(me: Me) {
     .from(leads).where(beatFilter).groupBy(leads.campaignId, leads.status);
   // follow-ups due, only for businesses someone has actually been in touch with (call, visit, WhatsApp, info);
   // letters issued in bulk also set a follow-up date, and those would bury the real ones
-  const due = await db.select().from(leads)
+  // touch: how we've been in touch — "person" (visited, either way), else "call", else "whatsapp" (messages / info only)
+  const CONTACT = sql.raw(`('call_out','call_in','visit','visit_in','whatsapp','info')`);
+  const LID = sql.raw(`"leads"."id"`); // spelled out: inside a select, drizzle can drop the table name and a.lead_id = "id" would hit activities.id
+  const due = await db.select({
+    ...getTableColumns(leads),
+    touch: sql<"person" | "call" | "whatsapp">`case
+      when exists (select 1 from activities a where a.lead_id = ${LID} and a.kind in ('visit','visit_in')) then 'person'
+      when exists (select 1 from activities a where a.lead_id = ${LID} and a.kind in ('call_out','call_in')) then 'call'
+      else 'whatsapp' end`,
+    lastKind: sql<string>`(select a.kind from activities a where a.lead_id = ${LID} and a.kind in ${CONTACT} order by a.created_at desc limit 1)`,
+    lastAt: sql<string>`(select a.created_at from activities a where a.lead_id = ${LID} and a.kind in ${CONTACT} order by a.created_at desc limit 1)`,
+  }).from(leads)
     .where(and(beatFilter, sql`${leads.nextFollowUp} is not null and ${leads.nextFollowUp} <= ${today}`,
-      sql`exists (select 1 from activities a where a.lead_id = ${leads.id} and a.kind in ('call_out','call_in','visit','visit_in','whatsapp','info'))`))
-    .orderBy(asc(leads.nextFollowUp)).limit(25);
+      sql`exists (select 1 from activities a where a.lead_id = ${LID} and a.kind in ${CONTACT})`))
+    .orderBy(asc(leads.nextFollowUp)).limit(200);
   const starred = await db.select().from(leads).where(and(beatFilter, eq(leads.starred, true))).orderBy(desc(leads.updatedAt)).limit(12);
   const unseenIds = await unseenLeadIds(me);
   const unseenSummary = unseenIds.length ? await db.select({ userId: changes.userId, name: users.name, n: sql<number>`count(distinct ${changes.leadId})::int` })

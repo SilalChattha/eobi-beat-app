@@ -24,11 +24,29 @@ function greeting() {
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
-export default async function Today() {
+/** "Needs you today" tabs: how we've been in touch with the business. */
+const TOUCH_TABS = [
+  { k: "", label: "All" },
+  { k: "person", label: "In person" },
+  { k: "call", label: "Called" },
+  { k: "whatsapp", label: "WhatsApp only" },
+] as const;
+const LAST_WORD: Record<string, string> = { visit: "Visited", visit_in: "Came to office", call_out: "Called", call_in: "They called", whatsapp: "WhatsApp", info: "Info received" };
+function lastContact(kind: string | null, at: string | null, today: string) {
+  if (!kind || !at) return "";
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date(at));
+  const n = daysBetween(day, today);
+  return `${LAST_WORD[kind] ?? "Contacted"} ${n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`}`;
+}
+
+export default async function Today({ searchParams }: { searchParams: Promise<{ due?: string }> }) {
   const me = await requireMe();
+  const want = (await searchParams).due ?? "";
+  const touch = TOUCH_TABS.some((t) => t.k && t.k === want) ? want : "";
   const [d, beats, recent] = await Promise.all([todayData(me), myBeats(me), recentActivity(me, { limit: 6 })]);
   const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Karachi" }).format(new Date());
   const [main, ...rest] = d.campaigns;
+  const dueShown = touch ? d.due.filter((l) => l.touch === touch) : d.due;
   const sinceCard = d.unseen > 0 ? (
     <Link href="/leads?filter=unseen" className="flex items-center gap-3 rounded-[14px] border border-[#A7D8D2] bg-[#E3F3F1] p-3">
       <span className="flex-1">
@@ -149,9 +167,22 @@ export default async function Today() {
             <h2 className="font-display text-[17px] font-semibold lg:text-[19px]">Needs you today</h2>
             <span className="text-[13px] text-muted">{d.due.length}</span>
           </div>
-          {d.due.length === 0 ? <p className="card p-4 text-[13px] text-muted">Nothing due. Follow-ups for businesses you&apos;ve called, visited or messaged show up here.</p> : null}
+          {d.due.length ? (
+            <div role="tablist" aria-label="How you were in touch" className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 lg:mx-0 lg:px-0">
+              {TOUCH_TABS.map((t) => {
+                const n = t.k ? d.due.filter((l) => l.touch === t.k).length : d.due.length;
+                const on = touch === t.k;
+                return (
+                  <Link key={t.k} href={t.k ? `/?due=${t.k}` : "/"} replace scroll={false} role="tab" aria-selected={on}
+                    className={`chip shrink-0 ${on ? "chip-on" : ""} ${!n && !on ? "opacity-50" : ""}`}>{t.label} · {n}</Link>
+                );
+              })}
+            </div>
+          ) : null}
+          {d.due.length === 0 ? <p className="card p-4 text-[13px] text-muted">Nothing due. Follow-ups for businesses you&apos;ve called, visited or messaged show up here.</p>
+            : !dueShown.length ? <p className="card p-4 text-[13px] text-muted">Nothing due in this group.</p> : null}
           <div className="flex flex-col gap-3 lg:card lg:gap-0 lg:overflow-hidden">
-            {d.due.map((l) => {
+            {dueShown.map((l) => {
               const late = l.nextFollowUp ? daysBetween(l.nextFollowUp, d.today) : 0;
               return (
                 <div key={l.id} className="card flex items-center gap-3 px-3.5 py-3 lg:rounded-none lg:border-0 lg:border-b lg:border-line lg:px-4 lg:last:border-0">
@@ -165,6 +196,7 @@ export default async function Today() {
                     <span className="mt-0.5 flex items-center gap-2 text-[12px] font-semibold lg:mt-0" style={{ color: late > 0 ? "#A3340F" : "#1D4ED8" }}>
                       <StatusPill status={l.status} />{late > 0 ? `Overdue ${late} day${late === 1 ? "" : "s"}` : `Due ${niceDate(l.nextFollowUp)}`}
                     </span>
+                    {l.lastKind ? <span className="mt-0.5 block truncate text-[12px] text-muted lg:col-span-3 lg:mt-0">{lastContact(l.lastKind, l.lastAt, d.today)}{l.followUpNote ? ` · ${l.followUpNote}` : ""}</span> : null}
                   </Link>
                   {l.phones ? (
                     <a href={`tel:${l.phones.split(/[,/;]/)[0].replace(/[^\d+]/g, "")}`} aria-label={`Call ${l.name}`} className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-tint text-brand lg:h-9 lg:w-9"><Icon name="phone" size={18} /></a>

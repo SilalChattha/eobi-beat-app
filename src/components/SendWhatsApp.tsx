@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { safePdfName } from "@/lib/fileName";
-import { logWhatsAppSend, saveWaMessage } from "@/app/actions";
+import { logActivityAction, logWhatsAppSend, saveWaMessage } from "@/app/actions";
 import { DEFAULT_WA, fillWa, toTemplate, type WaValues } from "@/lib/waMessage";
 import Link from "next/link";
 import { letterOf } from "@/lib/constants";
@@ -108,6 +108,18 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, pdfQuer
   const log = () => start(async () => { await logWhatsAppSend({ leadId: lead.id, noticeId, phone: phone.trim(), method: "pdf", savePhone: choice === "other" && save }); });
   const chatUrl = num ? `https://wa.me/${num.wa}?text=${encodeURIComponent(msg)}` : "";
 
+  // after sending: was this business also visited in person? (sorts it under "In person" on Today)
+  const [visit, setVisit] = useState<"" | "visit" | "visit_in" | "none">("");
+  const [visitBusy, startVisit] = useTransition();
+  const answerVisit = (k: "visit" | "visit_in" | "none") => {
+    setVisit(k);
+    if (k === "none") return;
+    const label = n ? letterOf(n.type)?.label ?? "Notice" : "Notice";
+    startVisit(async () => {
+      await logActivityAction({ leadId: lead.id, kind: k, note: `${label}${n ? `, Ref ${n.refNo}` : ""}: also sent on WhatsApp` });
+    });
+  };
+
   const [downloaded, setDownloaded] = useState(false);
   const download = () => {
     if (!file) return;
@@ -160,6 +172,24 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, pdfQuer
               {!downloaded ? <>Message and PDF are on their way to {who}.</> : <>The PDF is downloaded. In the WhatsApp chat, attach it with <b>📎 → Document</b> and send.</>}
               {" "}It's recorded in this business's history.
             </p>
+            <div className="mt-1 w-full rounded-xl border border-[#BFE3CB] bg-white p-3 text-left">
+              {!visit ? (
+                <>
+                  <div className="text-[14px] font-semibold">Did you also meet them in person?</div>
+                  <div className="mt-2 grid gap-2">
+                    <button disabled={visitBusy} onClick={() => answerVisit("visit")} className="btn btn-ghost min-h-11 justify-start gap-2 text-[14px]"><Icon name="pin" size={16} />Yes, I visited them</button>
+                    <button disabled={visitBusy} onClick={() => answerVisit("visit_in")} className="btn btn-ghost min-h-11 justify-start gap-2 text-[14px]"><Icon name="home" size={16} />They came to our office</button>
+                    <button disabled={visitBusy} onClick={() => answerVisit("none")} className="btn btn-ghost min-h-11 justify-start gap-2 text-[14px]"><Icon name="whatsapp" size={16} />No, WhatsApp only</button>
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center gap-2 text-[13px] text-soft">
+                  <Icon name="check" size={16} className="shrink-0 text-[#0B6B34]" />
+                  <span className="min-w-0 flex-1">{visit === "none" ? "Kept as WhatsApp only." : visitBusy ? "Saving the visit…" : visit === "visit" ? "Visit recorded too." : "Office visit recorded too."}</span>
+                  <button onClick={() => setVisit("")} disabled={visitBusy || visit !== "none"} className={`text-[13px] font-semibold text-brand ${visit !== "none" ? "hidden" : ""}`}>Change</button>
+                </div>
+              )}
+            </div>
             <div className="flex flex-wrap justify-center gap-2">
               <button onClick={() => setStep(2)} className="btn btn-ghost min-h-10 text-[13px]">Attach the PDF again</button>
               <button onClick={onClose} className="btn btn-primary min-h-10 text-[13px]">Done</button>
