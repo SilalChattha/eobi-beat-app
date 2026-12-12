@@ -2,7 +2,7 @@ import React from "react";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { getMe } from "@/lib/session";
 import { batchLetters } from "@/lib/notices";
-import { LettersDoc } from "@/lib/pdf/letters";
+import { LettersDoc } from "@/lib/pdf/lettersServer";
 
 export const runtime = "nodejs";
 

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { db, schema } from "@/db";
 import { getMe, canSeeBeat } from "@/lib/session";
-import { LettersDoc } from "@/lib/pdf/letters";
+import { LettersDoc } from "@/lib/pdf/lettersServer";
 import { citations } from "@/lib/letters";
 import { LETTER_ORDER, type LetterKey } from "@/lib/constants";
 import { todayPK } from "@/lib/dates";

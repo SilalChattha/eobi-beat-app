@@ -4,6 +4,7 @@ import * as XLSX from "xlsx";
 import { useRouter } from "next/navigation";
 import { Icon } from "./Icon";
 import { niceDate } from "@/lib/dates";
+import { checkDirectoryAnywhere } from "@/lib/local/directory";
 
 type Match = { id: number; name: string; mainCode: string; subCode: string; address: string; city: string; ips: number | null; score: number; verdict: "match" | "possible" | "weak"; region: string };
 type Region = { id: number; name: string; code: string; active: { total: number; added: number; removed: number; at: string; by: string | null; fileName: string } | null };
@@ -38,7 +39,7 @@ export function DirectoryCheck({ hasDirectory, onLive }: { hasDirectory: boolean
     if (q.trim().length < 3) { setRes(null); return; }
     const t = setTimeout(async () => {
       setBusy(true);
-      try { setRes(await (await fetch(`/api/directory/check?q=${encodeURIComponent(q)}`)).json()); } finally { setBusy(false); }
+      try { setRes((await checkDirectoryAnywhere(q)) as never); } catch { setRes({ matches: [] }); } finally { setBusy(false); }
     }, 300);
     return () => clearTimeout(t);
   }, [q]);

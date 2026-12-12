@@ -11,11 +11,12 @@ import { RegistrationCard } from "./RegistrationCard";
 import { SendWhatsApp } from "./SendWhatsApp";
 import { ReprintOptions, reprintQuery, useReprintOptions, type ReprintDefaults } from "./ReprintOptions";
 import { NoticeEditor } from "./NoticeEditor";
-import { markSeenAction, updateLeadAction, logActivityAction, flagLeadsAction } from "@/app/actions";
+import { markSeenAction } from "@/app/actions";
+import { saveFlags, saveLog, savePatch } from "@/lib/local/actions";
+import { useAfterSave, useLocalMode } from "@/lib/local/mode";
 import { ACTIVITY_KINDS, LETTERS, STATUSES, fieldLabel, statusOf, letterOf } from "@/lib/constants";
 import { chain, nextLetter } from "@/lib/letters";
 import { addDays, daysBetween, dmy, niceDate, timeAgo } from "@/lib/dates";
-import { newClientId, queueLog } from "@/lib/outbox";
 import type { FieldDef } from "@/db/schema";
 
 type Lead = {
@@ -45,13 +46,23 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
   office: { name: string; refPrefix: string }; signoff: { name: string; cell: string }; waTemplate: string | null; nearby?: Nearby;
   lastCheck: Parameters<typeof RegistrationCard>[0]["lastCheck"]; cbaOnline: boolean; reprint: ReprintDefaults;
 }) {
+  const localModeOn = useLocalMode();
   // Old letters (e.g. recorded from paper) have no signature / area officer on record: add mine when viewing or sharing.
   const [ropts, setRopts] = useReprintOptions(reprint);
   const lacks = (n: N) => !n.signed || !n.footer;
   const pdfQ = (n: N) => (lacks(n) ? reprintQuery(ropts, reprint.hasSignature) : "");
   const willSign = reprint.hasSignature && ropts.sign;
   const [sending, setSending] = useState<number | null>(null);
-  const [letterEdit, setLetterEdit] = useState<string | null>(null);
+  const [letterEdit, setLetterEditState] = useState<string | null>(null);
+  const setLetterEdit = (k: string | null) => {
+    if (k && localModeOn) {
+      const exists = notices.some((x) => x.type === k && !x.voided);
+      if (!exists) location.assign(`/local?u=${encodeURIComponent(`/notices/new?ids=${lead.id}`)}`);
+      else alert("Editing a letter needs a connection. It's saved; you can change it when you're back online.");
+      return;
+    }
+    setLetterEditState(k);
+  };
   const issued = notices.filter((x) => !x.voided);
   const router = useRouter();
   const [logOpen, setLogOpen] = useState<null | { kind: string }>(null);
@@ -62,7 +73,9 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
   const [note, setNote] = useState("");
   const [resolving, setResolving] = useState(false);
   const [resolveNote, setResolveNote] = useState("");
-  const flag = (op: "star" | "unstar" | "resolve" | "reopen", n = "") => start(async () => { await flagLeadsAction([lead.id], op, n); setResolving(false); setResolveNote(""); router.refresh(); });
+  const afterSave = useAfterSave();
+  const local = useLocalMode();
+  const flag = (op: "star" | "unstar" | "resolve" | "reopen", n = "") => start(async () => { const r = await saveFlags([lead.id], op, n); setResolving(false); setResolveNote(""); afterSave(r); });
 
   // After a call placed from the app, ask how it went as soon as the person comes back.
   useEffect(() => {
@@ -135,14 +148,10 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
 
   const sendNote = () => {
     if (!note.trim()) return;
-    const input = { leadId: lead.id, kind: "note", note: note.trim(), clientId: newClientId(), at: new Date().toISOString() };
+    const input = { leadId: lead.id, kind: "note", note: note.trim(), at: new Date().toISOString() };
     setNote("");
     setTab("notes");
-    start(async () => {
-      if (!navigator.onLine) { await queueLog(input); return; }
-      await logActivityAction(input);
-      router.refresh();
-    });
+    start(async () => { afterSave(await saveLog(input)); });
   };
 
   const fields: { key: string; label: string; value: string; type?: string }[] = [
@@ -176,7 +185,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <BackButton href="/leads" />
-          <PresenceSlot leadId={lead.id} />
+          {localModeOn ? <span className="flex-1" /> : <PresenceSlot leadId={lead.id} />}
           <StatusPill status={lead.status} />
         </div>
         <div>
@@ -325,7 +334,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           {fields.map((f) => (
             <InlineField key={f.key} field={f} leadId={lead.id} unseen={latestUnseen.get(f.key)} display={display}
               open={openField === f.key} onOpen={() => setOpenField(f.key)} onClose={() => setOpenField((o) => (o === f.key ? null : o))}
-              onSaved={() => router.refresh()} />
+              onSaved={() => { if (!local) router.refresh(); }} />
           ))}
         </div>
 
@@ -418,13 +427,16 @@ type Unseen = { userName: string; userColor: string; at: string; oldValue: strin
  * One detail. Tap it to change it in place; it saves when you tap away, press Enter, or leave the page
  * (a status, date or choice saves as soon as it's picked). Escape puts it back.
  */
+/** How a change to each detail reads in the sync list ("Contact person changed"). */
+const FIELD_WORD: Record<string, string> = { status: "Status", contactPerson: "Contact person", phones: "Phone", businessStarted: "Business started", nextFollowUp: "Follow-up", followUpNote: "Follow-up note", insuredPersons: "IPs", eobiNo: "EOBI no.", address: "Address", location: "Building", area: "Area", name: "Name" };
+
 function InlineField({ field: f, leadId, unseen: u, display, open, onOpen, onClose, onSaved }: {
   field: DetailField; leadId: number; unseen?: Unseen; display: (key: string, v: string | null) => string;
   open: boolean; onOpen: () => void; onClose: () => void; onSaved: () => void;
 }) {
   const [value, setValue] = useState(f.value);   // what's shown (updated straight away when saved)
   const [draft, setDraft] = useState(f.value);
-  const [state, setState] = useState<"" | "saving" | "saved" | "error">("");
+  const [state, setState] = useState<"" | "saving" | "saved" | "queued" | "error">("");
   const [err, setErr] = useState("");
   const saved = useRef(f.value);
   const draftRef = useRef(draft);
@@ -440,11 +452,12 @@ function InlineField({ field: f, leadId, unseen: u, display, open, onOpen, onClo
     setState("saving"); setErr(""); inflight.current = next;
     const patch: Record<string, unknown> = f.key.startsWith("extra.") ? { extra: { [f.key.slice(6)]: next } } : { [f.key]: next };
     try {
-      await updateLeadAction(leadId, patch);
-      saved.current = next; setValue(next); setDraft(next); setState("saved");
+      const r = await savePatch(leadId, patch, FIELD_WORD[f.key] ?? f.label);
+      if (r.error) throw new Error(r.error);
+      saved.current = next; setValue(next); setDraft(next); setState(r.queued ? "queued" : "saved");
       if (close) onClose();
       onSaved();
-      setTimeout(() => setState((st) => (st === "saved" ? "" : st)), 2000);
+      setTimeout(() => setState((st) => (st === "saved" || st === "queued" ? "" : st)), r.queued ? 3500 : 2000);
     } catch (e) { inflight.current = null; setErr((e as Error).message || "Couldn't save. Check your connection."); setState("error"); }
   };
 
@@ -479,6 +492,7 @@ function InlineField({ field: f, leadId, unseen: u, display, open, onOpen, onClo
           <span className="label">{f.label}</span>
           {state === "saving" ? <span className="text-[11px] font-semibold text-muted">Saving…</span>
             : state === "saved" ? <span className="flex items-center gap-1 text-[11px] font-semibold text-brand"><Icon name="check" size={12} strokeWidth={3} />Saved</span>
+            : state === "queued" ? <span className="flex items-center gap-1 text-[11px] font-semibold text-[#7A4D00]"><Icon name="check" size={12} strokeWidth={3} />Saved on phone</span>
             : u && !open ? <span className="text-[11px] font-semibold" style={{ color: u.userColor }}>{u.userName.split(" ")[0]} · {timeAgo(u.at)}</span> : null}
         </span>
         {open ? (

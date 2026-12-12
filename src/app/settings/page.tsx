@@ -5,6 +5,7 @@ import { SignatureSettings } from "@/components/SignatureSettings";
 import { PasswordForm } from "@/components/PasswordForm";
 import { WaMessageSettings } from "@/components/WaMessageSettings";
 import { HelperSettings } from "@/components/HelperSettings";
+import { OfflineSettings } from "@/components/OfflineSettings";
 import { helperStatus, isOnline } from "@/lib/helper";
 import { headers } from "next/headers";
 import { teamFor } from "@/lib/server";
@@ -28,6 +29,7 @@ export default async function Settings() {
         }}
       />
       <WaMessageSettings initial={me.waMessage ?? null} />
+      <OfflineSettings />
       <HelperSettings appUrl={appUrl} helpers={hs.all.map((h) => ({ id: h.id, name: h.name, owner: h.owner, lastSeenAt: h.lastSeenAt?.toISOString() ?? null,
         online: isOnline(h), cbaReachable: h.cbaReachable, busy: h.busy, mine: h.userId === me.id || me.role === "admin" }))} />
       <div className="mx-4 mt-6 lg:mx-0"><PasswordForm /></div>

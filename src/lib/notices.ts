@@ -1,7 +1,7 @@
 import "server-only";
 import { safePdfName } from "./fileName";
 import bcrypt from "bcryptjs";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Me } from "./session";
 import { canSeeBeat } from "./session";
@@ -45,6 +45,11 @@ export type BatchInput = {
    */
   recordOnly?: boolean;
   refs?: Record<number, string>;
+  /**
+   * Issued offline on a phone: each business's ref no., taken from numbers that phone holds
+   * (ref_reservations). The letters were already printed / shared with these numbers, so they are kept as is.
+   */
+  reserved?: Record<number, number>;
 };
 
 /** Record letters that were already sent outside the app. */
@@ -75,7 +80,7 @@ export async function changeBatchDate(me: Me, batchId: number, issueDate: string
   if (b.issueDate === issueDate) return 0;
   const ns = await db.select().from(notices).where(eq(notices.batchId, batchId));
   await db.update(noticeBatches).set({ issueDate }).where(eq(noticeBatches.id, batchId));
-  await db.update(notices).set({ issueDate }).where(eq(notices.batchId, batchId));
+  await db.update(notices).set({ issueDate, updatedAt: new Date() }).where(eq(notices.batchId, batchId));
   for (const n of ns) {
     await applyPatch(me, n.leadId, { nextFollowUp: addDays(issueDate, letterOf(n.type).replyDays) });
     await db.insert(activities).values({ leadId: n.leadId, userId: me.id, kind: "notice", outcome: "Date changed",
@@ -113,7 +118,8 @@ export async function createBatch(me: Me, input: BatchInput) {
   if (input.recordOnly) return recordPastLetters(me, input);
   if (input.sign) {
     if (!me.signatureDataUrl) throw new Error("Set up your signature first (Settings → My signature), or generate unsigned.");
-    if (me.pinHash && me.pinRequired && !(input.pin && (await bcrypt.compare(input.pin, me.pinHash)))) throw new Error("PIN is wrong.");
+    // (letters issued offline had the PIN checked on the phone when they were made)
+    if (!input.reserved && me.pinHash && me.pinRequired && !(input.pin && (await bcrypt.compare(input.pin, me.pinHash)))) throw new Error("PIN is wrong.");
   }
   const plan = (await planBatch(me, input.leadIds, input.overrides)).filter((p) => p.type);
   if (!plan.length) throw new Error("None of the selected businesses is due a letter.");
@@ -129,7 +135,24 @@ export async function createBatch(me: Me, input: BatchInput) {
   // First move the serial past any ref already used (e.g. letters recorded from paper).
   await syncNextRef(officeId);
   let first: number;
-  if (input.firstRef) {
+  let refFor: ((leadId: number, i: number) => string) | null = null;
+  if (input.reserved) {
+    // offline issue: every ref must be one this officer holds for this region, and not already used
+    const want = plan.map((p) => ({ p, ref: Number(input.reserved![p.leadId]) }));
+    const bad = want.find((w) => !Number.isInteger(w.ref) || w.ref <= 0);
+    if (bad) throw new Error(`No ref. no. for ${bad.p.name}.`);
+    const held = await db.select().from(schema.refReservations).where(and(eq(schema.refReservations.userId, me.id), eq(schema.refReservations.officeId, officeId)));
+    const notHeld = want.find((w) => !held.some((h) => w.ref >= h.firstRef && w.ref <= h.lastRef));
+    if (notHeld) throw new Error(`Ref ${notHeld.ref} isn't one of the numbers held by your phone for this region.`);
+    for (const w of want) {
+      const clash = await db.execute<{ ref_no: string; name: string }>(sql`
+        select n.ref_no, l.name from notices n join leads l on l.id = n.lead_id join beats b on b.id = l.beat_id
+        where b.office_id = ${officeId} and not n.voided and (substring(n.ref_no from '([0-9]+)[[:space:]]*$'))::bigint = ${w.ref} limit 1`);
+      if (clash.rows[0]) throw new Error(`Ref ${w.ref} is already used (${clash.rows[0].name}).`);
+    }
+    first = Math.min(...want.map((w) => w.ref));
+    refFor = (leadId) => String(input.reserved![leadId]);
+  } else if (input.firstRef) {
     first = input.firstRef;
     // a starting number typed by hand must not reuse a ref already given to a letter in this region
     const clash = await db.execute<{ ref_no: string; name: string }>(sql`
@@ -149,7 +172,7 @@ export async function createBatch(me: Me, input: BatchInput) {
     officerName: input.officerName, officerCell: input.officerCell, signedBy: input.sign ? me.id : null,
   }).returning();
 
-  const rows = plan.map((p, i) => ({ leadId: p.leadId, batchId: batch.id, type: p.type!, refNo: String(first + i), issueDate: input.issueDate, createdBy: me.id }));
+  const rows = plan.map((p, i) => ({ leadId: p.leadId, batchId: batch.id, type: p.type!, refNo: refFor ? refFor(p.leadId, i) : String(first + i), issueDate: input.issueDate, createdBy: me.id }));
   await db.insert(notices).values(rows);
   await db.insert(activities).values(rows.map((r) => ({
     leadId: r.leadId, userId: me.id, kind: "notice", outcome: letterOf(r.type).label,
@@ -161,7 +184,8 @@ export async function createBatch(me: Me, input: BatchInput) {
       nextFollowUp: addDays(input.issueDate, letterOf(p.type!).replyDays),
     });
   }
-  return { batchId: batch.id, count: n, first, last: first + n - 1 };
+  const nums = rows.map((r) => Number(r.refNo));
+  return { batchId: batch.id, count: n, first: Math.min(...nums), last: Math.max(...nums) };
 }
 
 /** Everything needed to print a batch. */
@@ -318,7 +342,7 @@ export async function editNotice(me: Me, noticeId: number, input: { issueDate: s
   if (!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) throw new Error("Pick a valid date.");
   if (!refNo) throw new Error("Enter the ref. no.");
   if (issueDate === n.issueDate && refNo === n.refNo) return;
-  await db.update(notices).set({ issueDate, refNo }).where(eq(notices.id, noticeId));
+  await db.update(notices).set({ issueDate, refNo, updatedAt: new Date() }).where(eq(notices.id, noticeId));
   await db.insert(schema.changes).values({
     leadId: n.leadId, userId: me.id, field: "letter",
     oldValue: `${letterOf(n.type).label} ${n.refNo} · ${fmt(n.issueDate)}`, newValue: `${letterOf(n.type).label} ${refNo} · ${fmt(issueDate)}`,
@@ -330,7 +354,7 @@ export async function editNotice(me: Me, noticeId: number, input: { issueDate: s
 /** Remove a letter recorded by mistake. The status steps back to the latest remaining letter. */
 export async function removeNotice(me: Me, noticeId: number) {
   const { n, l } = await leadForNotice(me, noticeId);
-  await db.update(notices).set({ voided: true }).where(eq(notices.id, noticeId));
+  await db.update(notices).set({ voided: true, updatedAt: new Date() }).where(eq(notices.id, noticeId));
   await db.insert(schema.changes).values({ leadId: n.leadId, userId: me.id, field: "letter", oldValue: `${letterOf(n.type).label} ${n.refNo} · ${fmt(n.issueDate)}`, newValue: "Removed" });
   const remaining = await refreshFollowUp(me, n.leadId);
   if (l.status === n.type) {

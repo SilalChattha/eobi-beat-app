@@ -14,6 +14,7 @@ import { daysBetween, niceDate, timeAgo } from "@/lib/dates";
 import { floorLabel, NO_AREA, placeList } from "@/lib/places";
 import { columns, describe, matches, NO_TARGETS, num, reader, ruleSet, type FieldDefLite, type Targets } from "@/lib/targets";
 import { TargetsSheet } from "./TargetsSheet";
+import { useLocalMode } from "@/lib/local/mode";
 
 const TITLES: Record<string, string> = { due: "Letters due", unseen: "New from team", followup: "Follow-ups due" };
 const COLS = "lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_150px_120px_90px]";
@@ -54,6 +55,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
   campaignId: number | null; initialQ: string; initialFilter: string; today: string;
   me: number; people: { id: number; name: string; color: string }[]; reprint: ReprintDefaults; defs?: Record<number, FieldDefLite[]>;
 }) {
+  const localMode = useLocalMode();
   // High-value targets: rank / filter by any column of the uploaded sheet; remembered per list on this device
   const tKey = `beat-targets:${campaignId ?? "all"}`;
   const [targets, setTargetsState] = useState<Targets>(NO_TARGETS);
@@ -358,7 +360,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
           </div>
           <div className="flex gap-2">
             <button onClick={() => setTSheet(true)} aria-label="High-value targets" className={`btn min-h-10 gap-1.5 px-3 text-[13px] ${targets.on ? "btn-primary" : "btn-ghost"}`}><Icon name="radar" size={18} />Targets</button>
-            {campaignId ? <a href={`/api/export?campaignId=${campaignId}`} className="btn btn-ghost min-h-10 px-3 text-[13px]" aria-label="Export to Excel"><Icon name="download" size={18} /></a> : null}
+            {campaignId && !localMode ? <a href={`/api/export?campaignId=${campaignId}`} className="btn btn-ghost min-h-10 px-3 text-[13px]" aria-label="Export to Excel"><Icon name="download" size={18} /></a> : null}
           </div>
         </div>
         <label className="flex h-11 items-center gap-2.5 rounded-[14px] border border-edge bg-white px-3.5 lg:max-w-md">
@@ -472,7 +474,7 @@ export function LeadsList({ leads, notices, unseen, campaigns, campaignId, initi
           <div className="mx-auto flex max-w-xl flex-col gap-2 lg:max-w-6xl lg:flex-row lg:items-center lg:gap-4 lg:px-6">
             <div className="flex items-center gap-2 lg:flex-1">
               <span className="min-w-0 flex-1 text-[12px] text-muted lg:text-[13px]"><b className="text-ink">{sel.size} selected</b> · {Object.entries(tally).map(([k, v]) => `${v} × ${k}`).join("  ·  ")}</span>
-              <ReprintSent leads={shown.filter((l) => sel.has(l.id)).map((l) => ({ id: l.id, name: l.name }))} notices={notices} defaults={reprint} />
+              {localMode ? null : <ReprintSent leads={shown.filter((l) => sel.has(l.id)).map((l) => ({ id: l.id, name: l.name }))} notices={notices} defaults={reprint} />}
             </div>
             <div className="flex gap-2">
               <BulkFlags ids={[...sel]} resolvedView={filter === "resolved"} allStarred={picked.every((p) => p.starred)} onDone={() => setSel(new Set())} />

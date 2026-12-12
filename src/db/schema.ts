@@ -178,6 +178,8 @@ export const notices = pgTable("notices", {
   voided: boolean("voided").notNull().default(false),
   createdBy: integer("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** Bumped on any change (void, edit), so phones can fetch only what changed. */
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("notices_lead_idx").on(t.leadId)]);
 
 // ---------------------------------------------------------------- region directory (registered employers)
@@ -278,3 +280,31 @@ export type User = typeof users.$inferSelect;
 export type Office = typeof offices.$inferSelect;
 export type Notice = typeof notices.$inferSelect;
 export type Activity = typeof activities.$inferSelect;
+
+// ---------------------------------------------------------------- offline sync
+
+/**
+ * Changes made on a phone (possibly offline) and replayed here. The id is made on the phone, so a change
+ * sent twice (flaky signal, retry) is applied once; the stored result is returned again.
+ */
+export const clientOps = pgTable("client_ops", {
+  id: text("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  kind: text("kind").notNull(),
+  result: jsonb("result").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("client_ops_user_idx").on(t.userId)]);
+
+/**
+ * Ref numbers held by an officer's phone for issuing notices offline. Taken from the office serial while
+ * online; letters issued offline use them, unused ones can be given back.
+ */
+export const refReservations = pgTable("ref_reservations", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  officeId: integer("office_id").notNull().references(() => offices.id),
+  firstRef: integer("first_ref").notNull(),
+  lastRef: integer("last_ref").notNull(),
+  returnedAt: timestamp("returned_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("ref_res_user_idx").on(t.userId)]);

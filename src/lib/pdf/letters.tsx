@@ -1,6 +1,4 @@
 import React from "react";
-import path from "path";
-import fs from "fs";
 import { Document, Page, Text, View, Image, StyleSheet, Font } from "@react-pdf/renderer";
 
 // Official letters: never hyphenate words.
@@ -21,11 +19,13 @@ export type LetterData = {
   footer?: { officerName: string; officerCell: string } | null;
 };
 
-let logo: Buffer | null = null;
-function logoBuf() {
-  if (!logo) logo = fs.readFileSync(path.join(process.cwd(), "public", "eobi-logo.png"));
-  return logo;
-}
+/**
+ * The EOBI logo on the letterhead. On the server it's the file's bytes (set by ./lettersServer); on a phone
+ * making letters offline it's the app's own copy of the image, which the service worker keeps.
+ */
+type LogoSrc = { data: Buffer | Uint8Array; format: "png" } | string;
+let logo: LogoSrc = "/eobi-logo.png";
+export function setLetterLogo(src: LogoSrc) { logo = src; }
 
 const s = StyleSheet.create({
   page: { paddingTop: 26, paddingBottom: 26, paddingHorizontal: 48, fontFamily: "Times-Roman", fontSize: 11, lineHeight: 1.3, color: "#000" },
@@ -141,7 +141,7 @@ export function Letter({ d }: { d: LetterData }) {
     <Page size="A4" style={s.page}>
       <View style={s.head}>
         {/* eslint-disable-next-line jsx-a11y/alt-text */}
-        <Image style={s.logo} src={{ data: logoBuf(), format: "png" }} /* keyed, so it is embedded once per file, not per page */ />
+        <Image style={s.logo} src={logo as never} /* keyed (data / url), so it is embedded once per file, not per page */ />
         <View style={s.headText}>
           <Text style={s.h1}>EMPLOYEES’ OLD-AGE BENEFITS INSTITUTION</Text>
           <Text style={s.h2}>MINISTRY OF HUMAN RESOURCE DEVELOPMENT</Text>

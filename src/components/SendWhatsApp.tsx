@@ -1,7 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { safePdfName } from "@/lib/fileName";
-import { logActivityAction, logWhatsAppSend, saveWaMessage } from "@/app/actions";
+import { saveWaMessage } from "@/app/actions";
+import { saveLog, saveWhatsAppSend } from "@/lib/local/actions";
+import { noticesPdfFromSrc } from "@/lib/local/letters";
+import { useLocalMode } from "@/lib/local/mode";
 import { DEFAULT_WA, fillWa, toTemplate, type WaValues } from "@/lib/waMessage";
 import Link from "next/link";
 import { letterOf } from "@/lib/constants";
@@ -82,6 +85,7 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, pdfQuer
     start(async () => { await saveWaMessage(t); setTpl(t); setKept("Saved. Future notices will start with this message."); });
   };
 
+  const local = useLocalMode();
   // The PDF, loaded ahead so the share menu can open straight from the tap (phones require that).
   const [file, setFile] = useState<File | null>(null);
   const [loadErr, setLoadErr] = useState("");
@@ -91,12 +95,18 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, pdfQuer
     if (!n) return;
     let stop = false;
     setFile(null); setLoadErr("");
-    fetch(`/api/notices/letter/${n.id}${pdfQuery ? "?" + pdfQuery : ""}`, { cache: "no-store" }).then(async (r) => {
-      if (!r.ok) throw new Error(`${r.status}`);
-      const blob = await r.blob();
-      const name = safePdfName(`EOBI ${label} ${n.refNo} - ${lead.name}`);
-      if (!stop) setFile(new File([blob], name, { type: "application/pdf" }));
-    }).catch((e) => !stop && setLoadErr(`Couldn't prepare the PDF${(e as Error).message ? ` (${(e as Error).message})` : ""}. Check your connection.`));
+    const src = `/api/notices/letter/${n.id}${pdfQuery ? "?" + pdfQuery : ""}`;
+    const name = safePdfName(`EOBI ${label} ${n.refNo} - ${lead.name}`);
+    // from the server; with no connection (or a letter made offline), drawn on the phone from its copy
+    const fromServer = async () => {
+      if (local || n.id < 0) throw new Error("local");
+      const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 8000);
+      try { const r = await fetch(src, { cache: "no-store", signal: ac.signal }); if (!r.ok) throw new Error(`${r.status}`); return new File([await r.blob()], name, { type: "application/pdf" }); }
+      finally { clearTimeout(t); }
+    };
+    fromServer().catch(() => noticesPdfFromSrc(src, name))
+      .then((f) => { if (!stop) setFile(f); })
+      .catch((e) => !stop && setLoadErr(`Couldn't prepare the PDF${(e as Error).message ? ` (${(e as Error).message})` : ""}.`));
     return () => { stop = true; };
   }, [n?.id, reload, pdfQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -105,7 +115,7 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, pdfQuer
   const [step, setStep] = useState<1 | 2 | 3>(1);
   useEffect(() => setStep(1), [noticeId, choice, other]);
   const [pending, start] = useTransition();
-  const log = () => start(async () => { await logWhatsAppSend({ leadId: lead.id, noticeId, phone: phone.trim(), method: "pdf", savePhone: choice === "other" && save }); });
+  const log = () => start(async () => { await saveWhatsAppSend({ leadId: lead.id, noticeId, phone: phone.trim(), savePhone: choice === "other" && save }); });
   const chatUrl = num ? `https://wa.me/${num.wa}?text=${encodeURIComponent(msg)}` : "";
 
   // after sending: was this business also visited in person? (sorts it under "In person" on Today)
@@ -116,7 +126,7 @@ export function SendWhatsApp({ lead, notices, office, signoff, template, pdfQuer
     if (k === "none") return;
     const label = n ? letterOf(n.type)?.label ?? "Notice" : "Notice";
     startVisit(async () => {
-      await logActivityAction({ leadId: lead.id, kind: k, note: `${label}${n ? `, Ref ${n.refNo}` : ""}: also sent on WhatsApp` });
+      await saveLog({ leadId: lead.id, kind: k, note: `${label}${n ? `, Ref ${n.refNo}` : ""}: also sent on WhatsApp` });
     });
   };
 

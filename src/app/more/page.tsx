@@ -3,7 +3,7 @@ import { requireMe } from "@/lib/session";
 import { Shell } from "@/components/AppShell";
 import { Avatar, PageHeader } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { logout } from "@/app/actions";
+import { SignOutButton } from "@/components/SignOutButton";
 import { InstallButton } from "@/components/InstallBanner";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +35,7 @@ export default async function More() {
         ))}
       </div>
       <div className="mx-5 mt-4 lg:mx-0"><InstallButton /></div>
-      <form action={logout} className="mx-5 lg:mx-0 mt-4"><button className="btn btn-ghost w-full">Sign out</button></form>
+      <SignOutButton />
     </Shell>
   );
 }

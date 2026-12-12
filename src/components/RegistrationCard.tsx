@@ -5,6 +5,8 @@ import { MatchRow, VERDICT } from "./DirectoryTools";
 import { CbaResultView, useLiveChecks, type CbaResult } from "./LiveChecks";
 import { Icon } from "./Icon";
 import { niceDate, timeAgo } from "@/lib/dates";
+import { checkDirectoryAnywhere } from "@/lib/local/directory";
+import { useLocalMode } from "@/lib/local/mode";
 
 type Match = Parameters<typeof MatchRow>[0]["m"];
 
@@ -19,10 +21,12 @@ export function RegistrationCard({ lead, lastCheck, cbaOnline }: {
 }) {
   const [dir, setDir] = useState<{ matches: Match[]; searched: boolean; updated: string | null } | null>(null);
   const [more, setMore] = useState(false);
+  const localMode = useLocalMode();
   const { checks, ask } = useLiveChecks(lastCheck && (lastCheck.status === "queued" || lastCheck.status === "running") ? [lastCheck.id] : []);
   useEffect(() => {
-    fetch(`/api/directory/check?q=${encodeURIComponent(lead.eobiNo || lead.name)}&addr=${encodeURIComponent(lead.address)}`)
-      .then((r) => r.json()).then(setDir).catch(() => setDir({ matches: [], searched: false, updated: null }));
+    // on the phone when the directory is saved there (instant, offline), otherwise from the server
+    checkDirectoryAnywhere(lead.eobiNo || lead.name, lead.address)
+      .then((r) => setDir(r as never)).catch(() => setDir({ matches: [], searched: false, updated: null }));
   }, [lead.name, lead.address, lead.eobiNo]);
   const live = checks[0] ?? (lastCheck ? { ...lastCheck, name: lead.name } : null);
   const top = dir?.matches[0];
@@ -48,7 +52,8 @@ export function RegistrationCard({ lead, lastCheck, cbaOnline }: {
             ) : null}
           </>
         )}
-      <div className="flex flex-col gap-1.5 border-t border-line pt-2.5">
+      {localMode ? <p className="border-t border-line pt-2.5 text-[12px] text-muted">Live CBA check needs a connection (it runs on the office PC).</p> : null}
+      <div className={`flex flex-col gap-1.5 border-t border-line pt-2.5 ${localMode ? "hidden" : ""}`}>
         <div className="flex items-center justify-between gap-2">
           <span className="text-[13px] font-semibold">Live CBA</span>
           <button onClick={() => void ask(lead.name, lead.address, lead.id)} disabled={!!live && (live.status === "queued" || live.status === "running")}

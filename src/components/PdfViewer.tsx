@@ -9,7 +9,7 @@ import { canGoBack } from "./NavDepth";
  * PDFs open inside the app (an installed app on Android can't show a PDF itself: it hands it to another
  * app and the Beat App window is gone). Pages are drawn with pdf.js; Back returns to where you were.
  */
-export function PdfViewer({ src, name, back }: { src: string; name: string; back: string }) {
+export function PdfViewer({ src, name, back, load }: { src: string; name: string; back: string; /** make the PDF here instead of fetching src (offline) */ load?: () => Promise<Blob> }) {
   const router = useRouter();
   const pages = useRef<HTMLDivElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -26,9 +26,13 @@ export function PdfViewer({ src, name, back }: { src: string; name: string; back
     let dead = false;
     (async () => {
       try {
-        const res = await fetch(src);
-        if (!res.ok) throw new Error((await res.text()).slice(0, 200) || `Couldn't open the PDF (${res.status})`);
-        const blob = await res.blob();
+        let blob: Blob;
+        if (load) blob = await load();
+        else {
+          const res = await fetch(src);
+          if (!res.ok) throw new Error((await res.text()).slice(0, 200) || `Couldn't open the PDF (${res.status})`);
+          blob = await res.blob();
+        }
         const f = new File([blob], safePdfName(name), { type: "application/pdf" });
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
@@ -38,7 +42,7 @@ export function PdfViewer({ src, name, back }: { src: string; name: string; back
       } catch (e) { if (!dead) { setErr((e as Error).message); setState("error"); } }
     })();
     return () => { dead = true; };
-  }, [src, name]);
+  }, [src, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pages are drawn only when near the screen (and freed when far away), so a long reprint stays light on a
   // phone. Each page fits the screen width and is sharp on high-density screens; redrawn when zoom changes.

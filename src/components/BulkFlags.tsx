@@ -1,17 +1,19 @@
 "use client";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { flagLeadsAction } from "@/app/actions";
+import { saveFlags } from "@/lib/local/actions";
+import { useAfterSave } from "@/lib/local/mode";
 import { Icon } from "./Icon";
 
 /** Star / resolve buttons for the bulk-selection bar. */
 export function BulkFlags({ ids, resolvedView, allStarred, onDone }: { ids: number[]; resolvedView: boolean; allStarred: boolean; onDone: () => void }) {
-  const router = useRouter();
+  const router = useRouter(); void router;
+  const afterSave = useAfterSave();
   const [pending, start] = useTransition();
   const [confirm, setConfirm] = useState(false);
   const run = (op: "star" | "unstar" | "resolve" | "reopen") => start(async () => {
-    await flagLeadsAction(ids, op);
-    setConfirm(false); onDone(); router.refresh();
+    const r = await saveFlags(ids, op);
+    setConfirm(false); onDone(); afterSave(r);
   });
   if (confirm) {
     return (

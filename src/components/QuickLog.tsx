@@ -5,8 +5,7 @@ import { statusOf, suggestStatus } from "@/lib/constants";
 import { Icon } from "./Icon";
 import { useBackClose } from "./useBackClose";
 import { addDays, niceDate } from "@/lib/dates";
-import { logActivityAction } from "@/app/actions";
-import { newClientId, queueLog } from "@/lib/outbox";
+import { saveLog } from "@/lib/local/actions";
 
 export type Nearby = { building: string; left?: number; next: { id: number; name: string; where: string }[] };
 
@@ -116,6 +115,7 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
   const kindWord = isVisit ? "visit" : kind === "whatsapp" ? "message" : "call";
   const outcomes = cameIn ? OUTCOMES.filter((o) => o.cat !== "Closed / not found") : OUTCOMES;
 
+  const [saveErr, setSaveErr] = useState("");
   const save = () => start(async () => {
     const input = {
       leadId: lead.id, kind, categories: cats, note: note.trim(), followUp: followDate,
@@ -123,14 +123,12 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
       contactPerson: nameChanged && name.trim() ? name.trim() : undefined,
       phones: phoneChanged ? phone.trim() : undefined,
       businessStarted: startedChanged ? (started || null) : undefined,
-      status: showSuggest && applyStatus ? suggested : null, clientId: newClientId(), at: new Date().toISOString(),
+      status: showSuggest && applyStatus ? suggested : null, at: new Date().toISOString(),
     };
-    let offline = !navigator.onLine;
-    if (!offline) {
-      try { await logActivityAction(input); } catch { offline = true; }
-    }
-    if (offline) await queueLog(input);
-    setSaved({ offline, follow: followDate });
+    // saved on the phone at once; sent now if a connection works, otherwise as soon as one does
+    const r = await saveLog(input);
+    if (r.error) { setSaveErr(r.error); return; }
+    setSaved({ offline: r.queued, follow: followDate });
   });
 
   const tile = (on: boolean) => `flex min-h-12 items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-center text-[14px] font-semibold leading-tight transition-colors ${on ? "border-brand bg-brand text-white" : "border-edge bg-white text-ink"}`;
@@ -153,7 +151,7 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
               <p className="text-[13px] text-soft">
                 {lead.name}{saved.follow ? <> · follow up <b className="text-ink">{niceDate(saved.follow)}</b></> : null}
               </p>
-              {saved.offline ? <p className="rounded-lg bg-[#FFF8EA] px-3 py-1.5 text-[12px] font-medium text-[#7A4D00]">No internet: saved on this phone, it will sync by itself.</p> : null}
+              {saved.offline ? <p className="rounded-lg bg-[#FFF8EA] px-3 py-1.5 text-[12px] font-medium text-[#7A4D00]">Saved on this phone. It will sync by itself as soon as there&apos;s a good connection.</p> : null}
             </div>
             {kind === "visit" && nearby?.next.length ? (
               <div className="flex flex-col gap-2 rounded-2xl border border-line bg-paper p-3">
@@ -328,6 +326,7 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
               <p className="truncate text-center text-[12px] text-muted">
                 {canSave ? [...(cameIn ? ["Came to office"] : []), ...cats.map(short), followDate ? `follow up ${niceDate(followDate)}` : "no follow-up"].join(" · ") : cameIn ? "Tap who came to start" : "Tap who you met to start"}
               </p>
+              {saveErr ? <p className="text-[13px] font-medium text-red-700">{saveErr}</p> : null}
               <button className="btn btn-primary min-h-12 text-[16px]" disabled={pending || !canSave} onClick={save}>{pending ? "Saving…" : `Save ${kindWord}`}</button>
             </div>
           </>

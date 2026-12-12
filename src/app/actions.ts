@@ -295,7 +295,7 @@ export async function voidBatch(batchId: number) {
   if (b.voidedAt) return;
   const ns = await db.select().from(notices).where(eq(notices.batchId, batchId));
   await db.update(noticeBatches).set({ voidedAt: new Date() }).where(eq(noticeBatches.id, batchId));
-  await db.update(notices).set({ voided: true }).where(eq(notices.batchId, batchId));
+  await db.update(notices).set({ voided: true, updatedAt: new Date() }).where(eq(notices.batchId, batchId));
   for (const n of ns) {
     // restore the status from before this batch (recorded in the change log)
     const [ch] = await db.select().from(schema.changes)
@@ -349,18 +349,8 @@ export async function noticeShareLink(noticeId: number): Promise<{ path?: string
 /** Record that a notice was sent on WhatsApp (and optionally keep a new number on the business). */
 export async function logWhatsAppSend(input: { leadId: number; noticeId: number; phone: string; method: "pdf" | "link"; savePhone: boolean }) {
   const me = await requireMe();
-  const { noticeLetter } = await import("@/lib/notices");
-  const r = await noticeLetter(input.noticeId);
-  if (!r || r.lead.id !== input.leadId || !canSeeBeat(me, r.lead.beatId)) return { error: "Notice not found." };
-  const label = (await import("@/lib/constants")).letterOf(r.notice.type)?.label ?? "Notice";
-  await db.insert(activities).values({
-    leadId: input.leadId, userId: me.id, kind: "whatsapp", outcome: "Notice sent on WhatsApp",
-    note: `${label}, Ref ${r.notice.refNo}: ${input.method === "pdf" ? "PDF" : "link"} sent to ${input.phone}`,
-    meta: { noticeId: input.noticeId, phone: input.phone, method: input.method },
-  });
-  if (input.savePhone && input.phone && !r.lead.phones.replace(/\D/g, "").includes(input.phone.replace(/\D/g, "").slice(-10))) {
-    await applyPatch(me, input.leadId, { phones: [r.lead.phones, input.phone].filter(Boolean).join(", ") });
-  }
+  const { logWhatsAppSendFor } = await import("@/lib/whatsapp");
+  try { await logWhatsAppSendFor(me, input); } catch (e) { return { error: (e as Error).message }; }
   revalidatePath(`/leads/${input.leadId}`);
   return { ok: true };
 }

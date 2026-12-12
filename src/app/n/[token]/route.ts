@@ -2,7 +2,7 @@ import React from "react";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { verifyNoticeToken } from "@/lib/share";
 import { noticeFileName, noticeLetter } from "@/lib/notices";
-import { LettersDoc } from "@/lib/pdf/letters";
+import { LettersDoc } from "@/lib/pdf/lettersServer";
 
 export const runtime = "nodejs";
 
