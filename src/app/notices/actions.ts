@@ -57,3 +57,15 @@ export async function addPastNoticeAction(leadId: number, type: string, issueDat
   revalidatePath("/leads"); revalidatePath("/");
   return { ok: true };
 }
+
+export async function saveBackfillAction(leadId: number, input: import("@/lib/backfill").BackfillInput): Promise<{ ids?: number[]; error?: string }> {
+  const me = await requireMe();
+  try {
+    const { saveBackfill } = await import("@/lib/backfill");
+    const r = await saveBackfill(me, leadId, input);
+    revalidatePath("/"); revalidatePath("/leads"); revalidatePath(`/leads/${leadId}`); revalidatePath("/notices");
+    return { ids: r.ids };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}

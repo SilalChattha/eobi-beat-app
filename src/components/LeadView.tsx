@@ -290,6 +290,15 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
               <button onClick={() => setLetterEdit(nx.type!)} className="self-start text-[12px] font-semibold text-muted underline">Already sent it on paper? Record it</button>
             </div>
           ) : nx.reason && !lead.resolvedAt ? <p className="rounded-xl bg-paper px-3 py-2 text-[13px] text-soft">{nx.reason}</p> : null}
+
+          {/* letters sent before the business was in the app: all of them at once, backdated */}
+          {!local && LETTERS.some((L) => !ch[L.key]) ? (
+            <Link href={`/leads/${lead.id}/old-notices`} className="flex items-center gap-2.5 rounded-xl border border-line px-3 py-2.5 hover:bg-paper">
+              <Icon name="doc" size={18} className="shrink-0 text-muted" />
+              <span className="min-w-0 flex-1"><span className="block text-[14px] font-semibold">Add old notices</span><span className="block text-[12px] text-muted">Sent before the app? Add them all at once, with past dates</span></span>
+              <Icon name="chevron" size={16} className="shrink-0 -rotate-90 text-muted" />
+            </Link>
+          ) : null}
         </div>
 
         <RegistrationCard lead={{ id: lead.id, name: lead.name, address: lead.address, eobiNo: lead.eobiNo }} lastCheck={lastCheck} cbaOnline={cbaOnline} />

@@ -179,7 +179,7 @@ export function todayModel(d: LocalData): TodayModel {
   const lastMonday = new Date(Date.parse(`${monday}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
   const week: TodayModel["week"] = { visits: [0, 0], contacts: [0, 0], letters: [0, 0] };
   for (const a of d.activities) {
-    if (a.userId !== me.id) continue;
+    if (a.userId !== me.id || (a.meta as { backdated?: boolean } | null)?.backdated) continue;
     const k = a.kind === "visit" || a.kind === "visit_in" ? "visits" : ["call_out", "call_in", "whatsapp"].includes(a.kind) ? "contacts" : a.kind === "notice" ? "letters" : null;
     if (!k) continue;
     const day = pk(a.at);

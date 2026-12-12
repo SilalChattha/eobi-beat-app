@@ -200,6 +200,7 @@ export async function todayData(me: Me) {
       case when (created_at at time zone 'Asia/Karachi')::date >= date_trunc('week', ${today}::date) then 'this' else 'last' end as wk, count(*)::int as n
     from activities
     where user_id = ${me.id} and kind in ('visit','visit_in','call_out','call_in','whatsapp','notice')
+      and coalesce(meta->>'backdated', '') <> 'true' -- old letters added today weren't sent this week
       and (created_at at time zone 'Asia/Karachi')::date >= date_trunc('week', ${today}::date) - interval '7 days'
     group by 1, 2`);
   const wk = (k: string, w: string) => Number(week.rows.find((r) => r.kind === k && r.wk === w)?.n ?? 0);

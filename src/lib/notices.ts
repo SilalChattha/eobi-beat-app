@@ -328,7 +328,7 @@ async function leadForNotice(me: Me, noticeId: number) {
 }
 
 /** After the chain changes, the follow-up follows the latest letter. */
-async function refreshFollowUp(me: Me, leadId: number) {
+export async function refreshFollowUp(me: Me, leadId: number) {
   const ns = (await db.select().from(notices).where(eq(notices.leadId, leadId))).filter((x) => !x.voided).sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.id - b.id);
   const last = ns[ns.length - 1];
   if (last) await applyPatch(me, leadId, { nextFollowUp: addDays(last.issueDate, letterOf(last.type).replyDays) });
