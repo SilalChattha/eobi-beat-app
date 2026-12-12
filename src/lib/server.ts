@@ -157,7 +157,7 @@ export async function campaignsFor(me: Me) {
 
 export async function todayData(me: Me) {
   const today = todayPK();
-  if (!me.beatIds.length) return { today, campaigns: [], due: [], starred: [], unseen: 0, unseenSummary: [], mentions: [], noticeDue: 0 };
+  if (!me.beatIds.length) return { today, week: { visits: [0, 0], contacts: [0, 0], letters: [0, 0] } as Record<"visits" | "contacts" | "letters", [number, number]>, campaigns: [], due: [], starred: [], unseen: 0, unseenSummary: [], mentions: [], noticeDue: 0 };
   const beatFilter = and(inArray(leads.beatId, me.beatIds), isNull(leads.resolvedAt));
   const camps = await campaignsFor(me);
   const counts = await db.select({ campaignId: leads.campaignId, status: leads.status, n: sql<number>`count(*)::int` })
@@ -194,8 +194,18 @@ export async function todayData(me: Me) {
     where l.beat_id in (${sql.join(me.beatIds.map((b) => sql`${b}`), sql`, `)})
       and l.status in ('letter1','reminder1','final') and l.resolved_at is null
       and (select max(issue_date) from notices n where n.lead_id = l.id and not n.voided) <= ${today}::date - 7`);
+  // my week so far vs last week (weeks start Monday, Pakistan time): visits, calls & WhatsApp, letters
+  const week = await db.execute<{ kind: string; wk: string; n: number }>(sql`
+    select case when kind in ('visit','visit_in') then 'visits' when kind in ('call_out','call_in','whatsapp') then 'contacts' else 'letters' end as kind,
+      case when (created_at at time zone 'Asia/Karachi')::date >= date_trunc('week', ${today}::date) then 'this' else 'last' end as wk, count(*)::int as n
+    from activities
+    where user_id = ${me.id} and kind in ('visit','visit_in','call_out','call_in','whatsapp','notice')
+      and (created_at at time zone 'Asia/Karachi')::date >= date_trunc('week', ${today}::date) - interval '7 days'
+    group by 1, 2`);
+  const wk = (k: string, w: string) => Number(week.rows.find((r) => r.kind === k && r.wk === w)?.n ?? 0);
   return {
     today,
+    week: { visits: [wk("visits", "this"), wk("visits", "last")], contacts: [wk("contacts", "this"), wk("contacts", "last")], letters: [wk("letters", "this"), wk("letters", "last")] } as Record<"visits" | "contacts" | "letters", [number, number]>,
     campaigns: camps.map((c) => {
       const byStatus: Record<string, number> = {};
       counts.filter((r) => r.campaignId === c.id).forEach((r) => { byStatus[r.status] = r.n; });

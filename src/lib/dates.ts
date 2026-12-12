@@ -37,3 +37,11 @@ export function timeAgo(ts: string | Date): string {
   const d = Math.floor(s / 86400);
   return d === 1 ? "yesterday" : `${d} days ago`;
 }
+
+/** "Good morning" / "Good afternoon" / "Good evening", Pakistan time. */
+export function greeting(date = new Date()) {
+  const h = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Asia/Karachi" }).format(date));
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+}
+/** "Saturday 12 December", Pakistan time. */
+export const longDate = (date = new Date()) => new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Karachi" }).format(date);

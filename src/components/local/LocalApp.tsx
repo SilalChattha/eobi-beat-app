@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { LocalModeProvider } from "@/lib/local/mode";
-import { loadLocal, listProps, leadProps, campaignCards, todayLocal, type LocalData } from "@/lib/local/views";
+import { loadLocal, listProps, leadProps, campaignCards, todayLocal, todayModel, type LocalData } from "@/lib/local/views";
+import { TodayView } from "@/components/TodayView";
 import { LOCAL_CHANGED, useSync } from "@/lib/local/status";
 import { startSync } from "@/lib/local/sync";
 import { warmPdf } from "@/lib/local/letters";
@@ -19,8 +20,6 @@ import { ActivityFeed } from "@/components/ActivityFeed";
 import { BottomNav } from "@/components/BottomNav";
 import { SyncPill } from "@/components/SyncStatus";
 import { Icon } from "@/components/Icon";
-import { StatusPill } from "@/components/ui";
-import { niceDate, daysBetween } from "@/lib/dates";
 import { directoryOnPhone } from "@/lib/local/directory";
 import { LocalGenerate } from "./LocalGenerate";
 import { LocalPdf } from "./LocalPdf";
@@ -90,7 +89,7 @@ function App() {
   const chrome = (body: React.ReactNode, nav = true) => (
     <div className="min-h-dvh">
       {bar}
-      <div className={`mx-auto w-full max-w-xl lg:max-w-3xl ${nav ? "pb-28" : ""}`}>{body}</div>
+      <div className={`mx-auto w-full max-w-2xl ${nav ? "pb-28" : ""}`}>{body}</div>
       {nav ? <BottomNav /> : null}
     </div>
   );
@@ -130,8 +129,8 @@ function go(path: string) {
 function SavedBar({ target }: { target: string }) {
   const s = useSync();
   return (
-    <div className="sticky top-0 z-40 flex items-center gap-2 border-b border-[#E8C77A] bg-[#FFF8E8] px-4 py-1.5">
-      <Icon name="wifiOff" size={14} className="shrink-0 text-[#7A4300]" />
+    <div className={`sticky top-0 z-40 flex items-center gap-2 border-b px-4 py-1.5 ${s.online ? "border-line bg-white/95 backdrop-blur" : "border-[#E8C77A] bg-[#FFF8E8]"}`}>
+      {s.online ? null : <Icon name="wifiOff" size={14} className="shrink-0 text-[#7A4300]" />}
       <span className="min-w-0 flex-1"><SyncPill compact /></span>
       {s.online && !s.slow ? <a href={target} onClick={(e) => { e.preventDefault(); e.stopPropagation(); location.assign(target); }} className="shrink-0 text-[12px] font-semibold text-brand">Open live</a> : <span className="shrink-0 text-[11px] font-semibold text-[#7A4300]">Saved copy</span>}
     </div>
@@ -164,61 +163,9 @@ function NotHere({ what, path }: { what: string; path: string }) {
   );
 }
 
-const TABS = [{ k: "", label: "All" }, { k: "person", label: "In person" }, { k: "call", label: "Called" }, { k: "whatsapp", label: "WhatsApp only" }] as const;
-const LAST_WORD: Record<string, string> = { visit: "Visited", visit_in: "Came to office", call_out: "Called", call_in: "They called", whatsapp: "WhatsApp", info: "Info received" };
-
 function LocalToday({ d }: { d: LocalData }) {
-  const t = useMemo(() => todayLocal(d), [d]);
-  const [tab, setTab] = useState<string>("");
-  const shown = tab ? t.due.filter((l) => l.touch === tab) : t.due;
-  const feed: FeedItem[] = t.recent.map((a) => {
-    const l = d.leads.find((x) => x.id === a.leadId);
-    return { id: a.id, kind: a.kind, outcome: a.outcome, note: a.note, meta: a.meta as never, at: a.at, userId: a.userId, userName: a.userName, userColor: a.userColor,
-      leadId: a.leadId, leadName: a.leadName, location: l?.location ?? "", area: l?.area ?? "", categories: a.meta?.categories ?? [], where: [l?.location, l?.area].filter(Boolean).join(" · ") };
-  });
-  return (
-    <div className="flex flex-col gap-4 px-4 pt-4 lg:px-0">
-      <div>
-        <h1 className="font-display text-2xl font-semibold">Good to go, {t.me.name.split(" ")[0]}</h1>
-        <p className="text-[13px] text-muted">Working from the copy on this phone. Everything you save syncs by itself.</p>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <Link href="/leads" className="card flex items-center gap-2.5 p-3"><Icon name="list" size={18} className="text-brand" /><span className="text-[14px] font-semibold">Lists</span></Link>
-        <Link href="/directory" className="card flex items-center gap-2.5 p-3"><Icon name="shield" size={18} className="text-brand" /><span className="text-[14px] font-semibold">Check a business</span></Link>
-      </div>
-      <div className="flex items-baseline justify-between">
-        <h2 className="font-display text-[17px] font-semibold">Needs you today</h2>
-        <span className="text-[13px] text-muted">{t.due.length}</span>
-      </div>
-      {t.due.length ? (
-        <div role="tablist" className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4">
-          {TABS.map((x) => {
-            const n = x.k ? t.due.filter((l) => l.touch === x.k).length : t.due.length;
-            return <button key={x.k} role="tab" aria-selected={tab === x.k} onClick={() => setTab(x.k)} className={`chip shrink-0 ${tab === x.k ? "chip-on" : ""} ${!n && tab !== x.k ? "opacity-50" : ""}`}>{x.label} · {n}</button>;
-          })}
-        </div>
-      ) : <p className="card p-4 text-[13px] text-muted">Nothing due. Follow-ups for businesses you&apos;ve called, visited or messaged show up here.</p>}
-      <div className="flex flex-col gap-2">
-        {shown.slice(0, 100).map((l) => {
-          const late = l.nextFollowUp ? daysBetween(l.nextFollowUp, t.today) : 0;
-          const ago = l.lastAt ? daysBetween(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date(l.lastAt)), t.today) : null;
-          return (
-            <Link key={l.id} href={`/leads/${l.id}`} className="card flex flex-col gap-1 p-3.5">
-              <span className="truncate text-[15px] font-semibold">{l.name}</span>
-              <span className="flex flex-wrap items-center gap-2 text-[12px] text-muted"><StatusPill status={l.status} />{late > 0 ? `Overdue ${late} day${late === 1 ? "" : "s"}` : `Due ${niceDate(l.nextFollowUp!)}`}</span>
-              {l.lastKind ? <span className="truncate text-[12px] text-muted">{LAST_WORD[l.lastKind] ?? "Contacted"} {ago === null ? "" : ago <= 0 ? "today" : ago === 1 ? "yesterday" : `${ago} days ago`}{l.followUpNote ? ` · ${l.followUpNote}` : ""}</span> : null}
-            </Link>
-          );
-        })}
-      </div>
-      {feed.length ? (
-        <>
-          <h2 className="mt-1 font-display text-[17px] font-semibold">Recent activity</h2>
-          <div className="card overflow-hidden"><ActivityFeed items={feed} meId={t.me.id} today={t.today} grouped={false} /></div>
-        </>
-      ) : null}
-    </div>
-  );
+  const m = useMemo(() => todayModel(d), [d]);
+  return <TodayView m={m} />;
 }
 
 function LocalActivity({ d }: { d: LocalData }) {

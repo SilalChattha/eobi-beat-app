@@ -5,7 +5,9 @@
  */
 import { getMeta, localDb, type LActivity, type LLead, type LNotice, type Meta } from "./db";
 import { placeList, floorLabel } from "@/lib/places";
-import { todayPK, daysBetween } from "@/lib/dates";
+import { todayPK, daysBetween, greeting, longDate } from "@/lib/dates";
+import type { TodayModel } from "@/components/TodayView";
+import type { FeedItem } from "@/lib/server";
 
 const CONTACT = new Set(["call_out", "call_in", "visit", "visit_in", "whatsapp", "info"]);
 
@@ -164,4 +166,49 @@ export function todayLocal(d: LocalData) {
   const recent = d.activities.filter((a) => a.kind !== "import").sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
     .map((a) => { const l = d.leads.find((x) => x.id === a.leadId); const u = person(d, a.userId); return { ...a, leadName: l?.name ?? "", userName: u?.name ?? "Someone", userColor: u?.color ?? "#5B675F" }; });
   return { today, due, recent, me: d.meta.me! };
+}
+
+/** Today's screen from the phone's copy: the same model the server builds (no @mentions or "since you last looked" offline). */
+export function todayModel(d: LocalData): TodayModel {
+  const t = todayLocal(d);
+  const me = d.meta.me!;
+  const pk = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date(iso));
+  // weeks start Monday
+  const dow = (new Date(`${t.today}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const monday = new Date(Date.parse(`${t.today}T00:00:00Z`) - dow * 86_400_000).toISOString().slice(0, 10);
+  const lastMonday = new Date(Date.parse(`${monday}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
+  const week: TodayModel["week"] = { visits: [0, 0], contacts: [0, 0], letters: [0, 0] };
+  for (const a of d.activities) {
+    if (a.userId !== me.id) continue;
+    const k = a.kind === "visit" || a.kind === "visit_in" ? "visits" : ["call_out", "call_in", "whatsapp"].includes(a.kind) ? "contacts" : a.kind === "notice" ? "letters" : null;
+    if (!k) continue;
+    const day = pk(a.at);
+    if (day >= monday) week[k][0]++; else if (day >= lastMonday) week[k][1]++;
+  }
+  const open = d.leads.filter((l) => !l.resolved);
+  const noticeDue = open.filter((l) => {
+    if (!["letter1", "reminder1", "final"].includes(l.status)) return false;
+    const last = (d.byLead.notices.get(l.id) ?? []).filter((n) => !n.voided).map((n) => n.issueDate).sort().pop();
+    return !!last && daysBetween(last, t.today) >= 7;
+  }).length;
+  const recent: FeedItem[] = t.recent.slice(0, 5).map((a) => {
+    const l = d.leads.find((x) => x.id === a.leadId);
+    return { id: a.id, kind: a.kind, outcome: a.outcome, note: a.note, meta: a.meta as never, at: a.at, userId: a.userId, userName: a.userName, userColor: a.userColor,
+      leadId: a.leadId, leadName: a.leadName, location: l?.location ?? "", area: l?.area ?? "", categories: a.meta?.categories ?? [], where: [l?.location, l?.area].filter(Boolean).join(" · ") };
+  });
+  return {
+    me: { id: me.id, name: me.name, color: me.color },
+    today: t.today, greeting: greeting(), longDate: longDate(), beats: d.beats.map((b) => b.name),
+    week,
+    due: t.due.map((l) => ({ id: l.id, name: l.name, location: l.location, area: l.area, address: l.address, status: l.status, nextFollowUp: l.nextFollowUp,
+      phones: l.phones, contactPerson: l.contactPerson, followUpNote: l.followUpNote, touch: l.touch as "person" | "call" | "whatsapp", lastKind: l.lastKind, lastAt: l.lastAt })),
+    noticeDue, unseen: 0, unseenSummary: [], mentions: [],
+    starred: open.filter((l) => l.starred).slice(0, 12).map((l) => ({ id: l.id, name: l.name, status: l.status, where: [l.location, l.area].filter(Boolean).join(" · ") || l.address })),
+    lists: d.campaigns.map((c) => {
+      const byStatus: Record<string, number> = {};
+      for (const l of open) if (l.campaignId === c.id) byStatus[l.status] = (byStatus[l.status] ?? 0) + 1;
+      return { id: c.id, name: c.name, total: Object.values(byStatus).reduce((a, b) => a + b, 0), byStatus };
+    }),
+    recent,
+  };
 }
