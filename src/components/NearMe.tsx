@@ -12,7 +12,7 @@ export type NearLead = {
   id: number; name: string; address: string; location: string; area: string; status: string;
   starred: boolean; resolved: boolean; lat: number | null; lng: number | null; geo: string;
 };
-export type NearData = { leads: NearLead[]; left: number; lookups?: "address" | "building" };
+export type NearData = { leads: NearLead[]; left: number };
 type Pos = { lat: number; lng: number; acc: number; at: number; picked?: boolean };
 type Group = { key: string; building: string; lat: number; lng: number; dist: number; approx: boolean; items: (NearLead & { floor: string; sort: number })[] };
 
@@ -97,13 +97,13 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
 
   // place everything that can be placed: the server does a batch per call, the phone keeps asking
   const place = async () => {
-    const zero = { sheet: 0, code: 0, finder: 0, address: 0, building: 0, looked: 0, found: 0, left: data?.left ?? 0 };
+    const zero = { sheet: 0, code: 0, finder: 0, building: 0, looked: 0, found: 0, left: data?.left ?? 0 };
     let acc: PlaceResult & { going: boolean; start: number } = { ...zero, going: true, start: unplaced };
     setRun(acc);
     for (let i = 0; i < 400; i++) {
       const r = await placeSomeAction();
-      const moved = r.sheet + r.code + r.finder + r.address + r.building + r.looked;
-      acc = { sheet: acc.sheet + r.sheet, code: acc.code + r.code, finder: acc.finder + r.finder, address: acc.address + r.address, building: acc.building + r.building,
+      const moved = r.sheet + r.code + r.finder + r.building + r.looked;
+      acc = { sheet: acc.sheet + r.sheet, code: acc.code + r.code, finder: acc.finder + r.finder, building: acc.building + r.building,
         looked: acc.looked + r.looked, found: acc.found + r.found, left: r.left, going: !r.error && r.left > 0 && moved > 0, start: acc.start, error: r.error };
       setRun({ ...acc });
       if (i % 4 === 3) await load();
@@ -112,7 +112,7 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
     await load();
     setRun((x) => (x ? { ...x, going: false } : x));
   };
-  const placedTotal = run ? run.sheet + run.code + run.finder + run.address + run.building : 0;
+  const placedTotal = run ? run.sheet + run.code + run.finder + run.building : 0;
   const top = !!data && unplaced > 0 && placed.length < live.length / 2;
   const placeCard = data && unplaced ? (
     <div className={`card flex flex-col gap-2.5 p-3.5 ${top ? "ring-1 ring-brand/30" : ""}`}>
@@ -123,8 +123,8 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
           <span className="text-[12px] text-soft">
             {run.going ? "Placing… " : run.error ? "" : "Done. "}
             {placedTotal ? `${placedTotal.toLocaleString()} placed` : run.going ? "" : "Nothing more could be placed"}
-            {placedTotal ? `: ${[[run.code, "from map codes"], [run.sheet, "from the sheet's links"], [run.finder, "from Lead Finder"], [run.address, "by address"], [run.building, "sharing their building"]].filter(([n]) => n).map(([n, l]) => `${(n as number).toLocaleString()} ${l}`).join(", ")}` : ""}
-            {run.going && run.left ? `. ${run.left.toLocaleString()} still to look up` : ""}
+            {placedTotal ? `: ${[[run.code, "from map codes"], [run.sheet, "from the sheet's links"], [run.finder, "from Lead Finder"], [run.building, "by their building"]].filter(([n]) => n).map(([n, l]) => `${(n as number).toLocaleString()} ${l}`).join(", ")}` : ""}
+            {run.going && run.left ? `. Looking up buildings: ${run.looked} checked, ${run.found} found, ${run.left.toLocaleString()} to go` : ""}
           </span>
           {run.error ? <span className="text-[12px] text-[#9A2A1C]">{run.error}</span> : null}
         </div>
@@ -134,8 +134,8 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
       ) : !run?.going && data.left > 0 ? (
         <>
           <span className="text-[12px] text-soft">
-            The app places them from what&apos;s already there: Google map codes in the address (like &ldquo;G8FX+469&rdquo;), Google Maps links or coordinates in the sheet, Lead Finder
-            {data.lookups === "building" ? ", and building names looked up on OpenStreetMap (approximate)." : ", and each full address looked up on Google."}
+            The app places them from what&apos;s already there: map codes in the address (like &ldquo;G8FX+469&rdquo;), map links or coordinates in the sheet, Lead Finder,
+            and building names looked up in OpenStreetMap&apos;s free open map data (approximate).
           </span>
           <button onClick={place} className="btn btn-primary min-h-12 gap-1.5"><Icon name="locate" size={16} />Place them automatically</button>
         </>

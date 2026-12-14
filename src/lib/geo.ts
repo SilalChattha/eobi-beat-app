@@ -3,7 +3,7 @@ import "server-only";
  * Positions for "Near me".
  *
  * Most businesses sit in a handful of buildings, so a position is worked out per building and shared:
- *  - looked up once by the building's name on OpenStreetMap (or Google, if GOOGLE_MAPS_API_KEY is set);
+ *  - looked up once by the building's name in OpenStreetMap's open data (Nominatim, then Photon);
  *  - replaced by a GPS pin when an officer logs an in-person visit to any business in it, or sets it by hand.
  * A business's own pin (site / map / finder) is never overwritten by its building's.
  */
@@ -18,11 +18,11 @@ const { leads, places, beats, offices } = schema;
 
 /**
  * How a position was found. A business's own (site, map, finder, code, sheet, address) is never overwritten by
- * its building's: site = GPS while visiting, map = set by hand, finder = Lead Finder, code = Google map code in
- * the address, sheet = coordinates or a Google Maps link in the uploaded sheet, address = its address looked up
- * on Google. building = shares its building's position; lookup = building found by name (approximate).
+ * its building's: site = GPS while visiting, map = set by hand, finder = Lead Finder, code = a map code (plus code)
+ * in the address, sheet = coordinates or a maps link in the uploaded sheet. building = shares its building's
+ * position; lookup = building found by name in OpenStreetMap (approximate).
  */
-export const OWN = ["site", "map", "finder", "code", "sheet", "address"] as const;
+export const OWN = ["site", "map", "finder", "code", "sheet"] as const;
 export type Geo = (typeof OWN)[number] | "building" | "lookup" | "";
 
 type Addr = { location: string; address: string };
@@ -107,10 +107,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
   Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 111 * Math.cos((a.lat * Math.PI) / 180));
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 2 && !/^(the|and|plaza|tower|towers|center|centre|building|heights|mall|complex|arcade|market|trade|road|lahore|block)$/.test(w));
-const mode = () => process.env.GEOCODER ?? (process.env.GOOGLE_MAPS_API_KEY ? "google" : "osm");
-/** Whether whole addresses can be looked up (Google); without it only buildings are, by name. */
-export const canLookUpAddresses = () => mode() === "google" || mode() === "fake";
-
+/** "fake" only in tests (no network); otherwise OpenStreetMap's open geocoders. */
+const fake = () => process.env.GEOCODER === "fake";
 type Row = { id: number; beatId: number; name: string; location: string; address: string; area: string; extra: Record<string, string> };
 type Pt = { lat: number; lng: number };
 
@@ -132,43 +130,46 @@ function ownPosition(r: Row, ref: Pt): { p: Pt; geo: "code" | "sheet" } | null {
   return null;
 }
 
-/** A whole address on Google: only answers that point at a building or a street address count, not "Gulberg". */
-async function lookUpAddress(r: Row, city: string, ref: Pt): Promise<Pt | null> {
-  const addr = r.address.trim();
-  const q = /\b(lahore|karachi|islamabad|rawalpindi|pakistan)\b/i.test(addr) ? addr : `${addr}, ${city}`;
-  if (mode() === "fake") {
-    if (/unknown|street 5/i.test(addr)) return null;
-    let h = 0; for (const c of addr) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    return { lat: ref.lat - 0.02 + (h % 1000) / 25000, lng: ref.lng - 0.02 + ((h >> 10) % 1000) / 25000 };
-  }
-  const u = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q)}&components=country:PK&region=pk&key=${process.env.GOOGLE_MAPS_API_KEY}`;
-  const res = await fetch(u, { cache: "no-store" });
-  const j = (await res.json()) as { status: string; error_message?: string; results?: { geometry: { location: Pt }; types: string[] }[] };
-  if (j.status === "REQUEST_DENIED" || j.status === "OVER_QUERY_LIMIT" || j.status === "OVER_DAILY_LIMIT") throw new Error(`Google refused the lookup: ${j.error_message ?? j.status}`);
-  const GOOD = ["street_address", "premise", "subpremise", "establishment", "point_of_interest", "plus_code", "shopping_mall", "store", "intersection"];
-  const best = (j.results ?? []).find((x) => x.types.some((t) => GOOD.includes(t)) && km(x.geometry.location, ref) < 60);
-  return best ? best.geometry.location : null;
-}
-
-/** A building by its name (OpenStreetMap), for when whole addresses can't be looked up. */
+/**
+ * A building by its name, in OpenStreetMap's open data: Nominatim first, then Photon (better with misspellings
+ * and partial names). Only an answer that names that building and lies near the city counts, never just the
+ * road or the area it's on. Both are free public services; PHOTON_URL / NOMINATIM_URL can point at your own copy.
+ */
+let lastNominatim = 0;
 async function lookUpBuilding(name: string, vicinity: string, city: string, email: string, ref: Pt): Promise<Pt | null> {
-  if (mode() === "fake") {
+  if (fake()) {
     if (/unknown/i.test(name)) return null;
     let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     return { lat: 31.505 + (h % 1000) / 100000 * 3, lng: 74.335 + ((h >> 10) % 1000) / 100000 * 3 };
   }
-  const q = [name, vicinity && vicinity !== "Area not known" ? vicinity : "", city, "Pakistan"].filter(Boolean).join(", ");
-  const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=pk&q=${encodeURIComponent(q)}${email ? `&email=${encodeURIComponent(email)}` : ""}`;
-  const r = await fetch(u, { headers: { "User-Agent": "EOBI-Beat-App/1.0 (field visits planner)", "Accept-Language": "en" }, cache: "no-store" });
-  if (!r.ok) throw new Error(`Map lookup failed (${r.status}). Try again in a minute.`);
-  const j = (await r.json()) as { lat: string; lon: string; name?: string; display_name: string; category?: string; type?: string }[];
   const want = words(name);
-  const ok = j.find((x) => {
-    if (["highway", "boundary"].includes(x.category ?? "") || (x.category === "place" && x.type !== "house")) return false;
-    const got = words(`${x.name ?? ""} ${x.display_name.split(",")[0]}`);
-    return want.length ? want.some((w) => got.includes(w)) && km({ lat: Number(x.lat), lng: Number(x.lon) }, ref) < 60 : false;
-  });
-  return ok ? { lat: Number(ok.lat), lng: Number(ok.lon) } : null;
+  if (!want.length) return null;
+  const matches = (label: string, p: Pt) => { const got = words(label); return want.some((w) => got.includes(w)) && km(p, ref) < 60; };
+  const area = vicinity && vicinity !== "Area not known" ? vicinity : "";
+  const ua = { "User-Agent": "EOBI-Beat-App/1.0 (field visits planner)", "Accept-Language": "en" };
+
+  // Nominatim: at most one request a second (its usage policy)
+  const wait = lastNominatim + 1100 - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastNominatim = Date.now();
+  const nq = [name, area, city, "Pakistan"].filter(Boolean).join(", ");
+  const nb = process.env.NOMINATIM_URL ?? "https://nominatim.openstreetmap.org";
+  const r = await fetch(`${nb}/search?format=jsonv2&limit=5&countrycodes=pk&q=${encodeURIComponent(nq)}${email ? `&email=${encodeURIComponent(email)}` : ""}`, { headers: ua, cache: "no-store" });
+  if (!r.ok) throw new Error(`The map search answered ${r.status}. Try again in a few minutes.`);
+  const j = (await r.json()) as { lat: string; lon: string; name?: string; display_name: string; category?: string; type?: string }[];
+  const hit = j.find((x) => !["highway", "boundary"].includes(x.category ?? "") && !(x.category === "place" && x.type !== "house")
+    && matches(`${x.name ?? ""} ${x.display_name.split(",")[0]}`, { lat: Number(x.lat), lng: Number(x.lon) }));
+  if (hit) return { lat: Number(hit.lat), lng: Number(hit.lon) };
+
+  // Photon: fuzzy search over the same open data, biased to the city
+  const pb = process.env.PHOTON_URL ?? "https://photon.komoot.io";
+  const pq = [name, area, city].filter(Boolean).join(" ");
+  const pr = await fetch(`${pb}/api/?q=${encodeURIComponent(pq)}&limit=5&lang=en&lat=${ref.lat}&lon=${ref.lng}`, { headers: ua, cache: "no-store" });
+  if (!pr.ok) return null;
+  const pj = (await pr.json()) as { features?: { geometry: { coordinates: [number, number] }; properties: { name?: string; osm_key?: string; type?: string; countrycode?: string } }[] };
+  const f = (pj.features ?? []).find((x) => x.properties.countrycode === "PK" && !["highway", "boundary", "place"].includes(x.properties.osm_key ?? "")
+    && matches(x.properties.name ?? "", { lat: x.geometry.coordinates[1], lng: x.geometry.coordinates[0] }));
+  return f ? { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] } : null;
 }
 
 /** Many positions in one statement (2,500 one by one would take minutes). */
@@ -203,16 +204,14 @@ async function fillBuildings(officeId: number) {
   return writeMany(out);
 }
 
-const addrKey = (a: string) => `a:${placeKey(a).slice(0, 180)}`;
-
 /**
  * Place what can be placed. Everything that needs no lookup is done at once (sheet coordinates and links,
- * map codes, Lead Finder); then a batch of lookups (whole addresses on Google, or buildings by name on
- * OpenStreetMap); then businesses with no position share their building's. The phone calls again until
- * `left` is 0. Failed lookups are remembered, so nothing is looked up twice (and Google's free allowance lasts).
+ * map codes, Lead Finder); businesses with no position share their building's; then a batch of buildings is
+ * looked up by name in OpenStreetMap. The phone calls again until `left` is 0. Failed lookups are remembered,
+ * so nothing is looked up twice.
  */
-export async function placeSome(me: Me, max = 60) {
-  const done: { sheet: number; code: number; finder: number; address: number; building: number; looked: number; found: number; left: number; error?: string } = { sheet: 0, code: 0, finder: 0, address: 0, building: 0, looked: 0, found: 0, left: 0 };
+export async function placeSome(me: Me, max = 8) {
+  const done: { sheet: number; code: number; finder: number; building: number; looked: number; found: number; left: number; error?: string } = { sheet: 0, code: 0, finder: 0, building: 0, looked: 0, found: 0, left: 0 };
   if (!me.beatIds.length) return done;
   const rows = (await db.select({ id: leads.id, beatId: leads.beatId, name: leads.name, location: leads.location, address: leads.address, area: leads.area, extra: leads.extra })
     .from(leads).where(and(inArray(leads.beatId, me.beatIds), sql`${leads.lat} is null`))) as Row[];
@@ -251,33 +250,7 @@ export async function placeSome(me: Me, max = 60) {
     const known = new Map<string, typeof places.$inferSelect>();
     for (const p of await db.select().from(places).where(inArray(places.officeId, offs.length ? offs : [0]))) known.set(`${p.officeId}|${p.key}`, p);
 
-    if (canLookUpAddresses()) {
-      // one lookup per distinct address (a whole floor of a building often shares one)
-      const queue = new Map<string, Row[]>();
-      for (const r of todo) {
-        if (r.address.trim().length < 8) continue;
-        const k = `${officeOf.get(r.beatId)}|${addrKey(r.address)}`;
-        if (known.has(k)) continue;
-        queue.set(k, [...(queue.get(k) ?? []), r]);
-      }
-      const batch = [...queue.entries()].slice(0, max);
-      done.left = queue.size - batch.length;
-      const found: { id: number; lat: number; lng: number; geo: string }[] = [];
-      for (let i = 0; i < batch.length; i += 8) {
-        await Promise.all(batch.slice(i, i + 8).map(async ([k, rs]) => {
-          const o = officeOf.get(rs[0].beatId)!;
-          const p = await lookUpAddress(rs[0], cities.get(o)!, refs.get(o)!);
-          done.looked++;
-          await db.insert(places).values({ officeId: o, key: k.split("|")[1], name: rs[0].address.slice(0, 200), query: "address", lat: p?.lat ?? null, lng: p?.lng ?? null, source: p ? "address" : "none" }).onConflictDoNothing();
-          if (p) { done.found++; for (const r of rs) found.push({ id: r.id, ...p, geo: "address" }); }
-        }));
-      }
-      done.address += await writeMany(found);
-      for (const o of offs) done.building += await fillBuildings(o);
-      return done;
-    }
-
-    // no address lookups: buildings by name on OpenStreetMap, one a second
+    // buildings by name in OpenStreetMap (Nominatim allows one request a second)
     const namers = new Map<number, ReturnType<typeof namesFor>>();
     for (const o of offs) namers.set(o, namesFor(await officeRows(o)));
     const byKey = new Map<string, { officeId: number; name: string; vicinity: string; n: number }>();
@@ -297,10 +270,9 @@ export async function placeSome(me: Me, max = 60) {
       else if (p.lat !== null && p.lng !== null) done.building += await spreadBuilding(v.officeId, k.split("|")[1], p.lat, p.lng, p.source === "lookup" ? "lookup" : "building");
     }
     queue.sort((a, b) => b[1].n - a[1].n); // biggest buildings first
-    const take = queue.slice(0, Math.min(max, 6));
+    const take = queue.slice(0, Math.min(max, 8));
     done.left = queue.length - take.length;
     for (const [k, v] of take) {
-      if (done.looked) await sleep(1100);
       const pos = await lookUpBuilding(v.name, v.vicinity, cities.get(v.officeId)!, me.email, refs.get(v.officeId)!);
       done.looked++;
       const key = k.split("|")[1];
@@ -317,7 +289,7 @@ export async function placeSome(me: Me, max = 60) {
 
 /** What Near me lists: every business on my beats, with its position if it has one. */
 export async function nearData(me: Me) {
-  if (!me.beatIds.length) return { leads: [], left: 0, lookups: canLookUpAddresses() ? "address" : "building" };
+  if (!me.beatIds.length) return { leads: [], left: 0 };
   const rows = await db.select({
     id: leads.id, name: leads.name, address: leads.address, location: leads.location, area: leads.area,
     status: leads.status, starred: leads.starred, resolved: sql<boolean>`${leads.resolvedAt} is not null`,
@@ -331,10 +303,7 @@ export async function nearData(me: Me) {
   const ref = cityCentre(await cityOf(offs[0]));
   const instant = new Set(unplaced.filter((r) => ownPosition(r as Row, ref)).map((r) => r.id));
   let left = instant.size;
-  if (canLookUpAddresses()) left += unplaced.filter((r) => !instant.has(r.id) && r.address.trim().length >= 8 && !tried.has(addrKey(r.address))).length;
-  else {
-    const { key } = namesFor((await Promise.all(offs.map(officeRows))).flat());
-    left += unplaced.filter((r) => { const k = key(r); return !instant.has(r.id) && k && !tried.has(k); }).length;
-  }
-  return { leads: rows.map(({ extra: _e, beatId: _b, ...r }) => r), left, lookups: canLookUpAddresses() ? "address" : "building" };
+  const { key } = namesFor((await Promise.all(offs.map(officeRows))).flat());
+  left += unplaced.filter((r) => { const k = key(r); return !instant.has(r.id) && k && !tried.has(k); }).length;
+  return { leads: rows.map(({ extra: _e, beatId: _b, ...r }) => r), left };
 }
