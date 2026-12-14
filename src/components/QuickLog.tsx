@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { statusOf, suggestStatus } from "@/lib/constants";
 import { Icon } from "./Icon";
@@ -55,7 +55,7 @@ const FOLLOWS: { label: string; days: number | null }[] = [
  * next business in the same building that nobody has contacted yet.
  */
 export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
-  lead: { id: number; name: string; status: string; ips?: number | null; contactPerson?: string; phones?: string; businessStarted?: string | null };
+  lead: { id: number; name: string; status: string; ips?: number | null; contactPerson?: string; phones?: string; businessStarted?: string | null; geo?: string };
   today: string; initialKind: string; nearby?: Nearby; onClose: () => void;
 }) {
   useBackClose(onClose);
@@ -69,6 +69,20 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
   };
   const [kind, setKind] = useState(KINDS.some((k) => k.key === initialKind) || initialKind === "visit_in" ? initialKind : "visit");
   const isVisit = kind === "visit" || kind === "visit_in";
+  // at their premises and the business isn't pinned yet: where I'm standing becomes its position (Near me)
+  const wantPos = kind === "visit" && lead.geo !== "site" && lead.geo !== "map";
+  const [gps, setGps] = useState<{ lat: number; lng: number; acc: number } | null>(null);
+  const [gpsState, setGpsState] = useState<"idle" | "finding" | "denied" | "off">("idle");
+  useEffect(() => {
+    if (!wantPos || gpsState !== "idle" || !("geolocation" in navigator)) return;
+    setGpsState("finding");
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setGps({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }); setGpsState("idle"); },
+      (e) => setGpsState(e.code === 1 ? "denied" : "idle"),
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 30_000 },
+    );
+  }, [wantPos]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pinIt = wantPos && gpsState !== "off" && !!gps && gps.acc <= 100;
   const cameIn = kind === "visit_in"; // they came to our office
   const isCall = !isVisit;
   const [who, setWho] = useState<string | null>(null); // a WHO cat, or "none"
@@ -124,6 +138,7 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
       phones: phoneChanged ? phone.trim() : undefined,
       businessStarted: startedChanged ? (started || null) : undefined,
       status: showSuggest && applyStatus ? suggested : null, at: new Date().toISOString(),
+      pos: pinIt && gps ? { lat: +gps.lat.toFixed(6), lng: +gps.lng.toFixed(6), acc: Math.round(gps.acc) } : null,
     };
     // saved on the phone at once; sent now if a connection works, otherwise as soon as one does
     const r = await saveLog(input);
@@ -208,6 +223,18 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
                       </button>
                     );
                   })}
+                </div>
+              ) : null}
+              {wantPos && gpsState !== "denied" ? (
+                <div className="flex items-center gap-2 rounded-xl bg-paper px-3 py-2 text-[12px] text-soft">
+                  <Icon name="locate" size={15} className={`shrink-0 ${pinIt ? "text-brand" : "text-muted"}`} />
+                  <span className="min-w-0 flex-1">
+                    {gpsState === "off" ? "Won't save your location this time."
+                      : pinIt ? <>Saves where you are as this business&apos;s position, for Near me (±{Math.round(gps!.acc)} m).</>
+                      : gps ? <>Your location is too rough to pin it (±{Math.round(gps.acc)} m).</>
+                      : "Getting your location to pin this business on the map…"}
+                  </span>
+                  {pinIt || gpsState === "off" ? <button onClick={() => setGpsState(gpsState === "off" ? "idle" : "off")} className="shrink-0 font-semibold text-brand">{gpsState === "off" ? "Save it" : "Don't"}</button> : null}
                 </div>
               ) : null}
 

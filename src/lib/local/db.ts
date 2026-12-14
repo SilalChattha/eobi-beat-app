@@ -13,6 +13,8 @@ export type LLead = {
   category: string; contactPerson: string; phones: string; businessStarted: string | null; insuredPersons: number | null;
   eobiNo: string; status: string; nextFollowUp: string | null; followUpNote: string; extra: Record<string, string>;
   starred: boolean; resolved: boolean; rowIndex: number; updatedAt: string; op?: string;
+  /** map position for Near me (missing on copies saved before it existed) */
+  lat?: number | null; lng?: number | null; geo?: string;
 };
 export type LNotice = {
   id: number; leadId: number; batchId: number | null; type: string; refNo: string; issueDate: string; voided: boolean;

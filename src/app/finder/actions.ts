@@ -78,7 +78,7 @@ export async function addResultsAction(jobId: number, resultIds: number[], targe
   const rows = await db.select().from(results).where(and(eq(results.jobId, jobId), inArray(results.id, resultIds.slice(0, 1000)), isNull(results.leadId)));
   let added = 0, skipped = 0;
   for (const r of rows) {
-    const d = r.data as Record<string, string | number | undefined>;
+    const d = r.data as Record<string, string | number | undefined> & { coords?: unknown[] };
     // already in this beat under the same name? link it instead of adding twice
     const [dupe] = await db.select({ id: leads.id }).from(leads).where(and(eq(leads.beatId, beatId), sql`lower(${leads.name}) = lower(${r.name})`)).limit(1);
     if (dupe) { await db.update(results).set({ leadId: dupe.id }).where(eq(results.id, r.id)); skipped++; continue; }
@@ -87,6 +87,9 @@ export async function addResultsAction(jobId: number, resultIds: number[], targe
     const [l] = await db.insert(leads).values({
       beatId, campaignId, name: r.name, address, location, area: vicinityOf("", address) === "Area not known" ? "" : vicinityOf("", address),
       category: String(d.category ?? ""), phones: String(d.phone ?? ""), updatedBy: me.id,
+      // Lead Finder read its position off Google Maps: exact, for Near me
+      ...(Array.isArray(d.coords) && d.coords.length === 2 && d.coords.every((x) => Number.isFinite(Number(x)))
+        ? { lat: Number(d.coords[0]), lng: Number(d.coords[1]), geo: "finder", geoAt: new Date() } : {}),
       extra: Object.fromEntries(Object.entries({
         Website: d.website, "Google reviews": d.reviews, "Google rating": d.rating, "Plus code": d.plus_code, "CBA check": r.cbaStatus,
         Priority: r.priority, "Google place id": r.placeId,

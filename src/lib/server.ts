@@ -53,6 +53,8 @@ export type LogInput = {
   followUp?: string | null; status?: string | null; clientId?: string; at?: string;
   /** contact details edited while logging, saved on the business if given */
   contactPerson?: string; phones?: string; businessStarted?: string | null;
+  /** where the officer was when logging an in-person visit: pins the business (and its building) for Near me */
+  pos?: { lat: number; lng: number; acc: number } | null;
 };
 
 export async function logActivity(me: Me, input: LogInput) {
@@ -75,6 +77,12 @@ export async function logActivity(me: Me, input: LogInput) {
   if (input.businessStarted !== undefined && (input.businessStarted === null || /^\d{4}-\d{2}-\d{2}$/.test(input.businessStarted))) patch.businessStarted = input.businessStarted;
   if (Object.keys(patch).length) await applyPatch(me, lead.id, patch);
   await db.update(leads).set({ updatedAt: new Date(), updatedBy: me.id }).where(eq(leads.id, lead.id));
+  // standing at the business: its position, unless it already has one set on site or by hand
+  const pos = input.pos;
+  if (input.kind === "visit" && pos && Number.isFinite(pos.lat) && Number.isFinite(pos.lng) && pos.acc <= 100 && lead.geo !== "site" && lead.geo !== "map") {
+    const { setLeadPosition } = await import("./geo");
+    await setLeadPosition(me, lead.id, pos, "site");
+  }
   // @mentions: match "@Firstname" against other members of the beat
   if (input.note && input.note.includes("@")) {
     const members = await db.select({ id: users.id, name: users.name }).from(users)

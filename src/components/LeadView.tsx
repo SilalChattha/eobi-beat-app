@@ -18,11 +18,13 @@ import { ACTIVITY_KINDS, LETTERS, STATUSES, fieldLabel, statusOf, letterOf } fro
 import { chain, nextLetter } from "@/lib/letters";
 import { addDays, daysBetween, dmy, niceDate, timeAgo } from "@/lib/dates";
 import type { FieldDef } from "@/db/schema";
+import { LeadPosition } from "./LeadPosition";
 
 type Lead = {
   id: number; name: string; address: string; location: string; area: string; category: string; contactPerson: string; phones: string; businessStarted: string | null;
   insuredPersons: number | null; eobiNo: string; status: string; nextFollowUp: string | null; followUpNote: string; extra: Record<string, string>;
   starred: boolean; resolvedAt: string | null; resolvedBy: string | null;
+  lat?: number | null; lng?: number | null; geo?: string;
 };
 type Act = { id: number; kind: string; outcome: string; note: string; categories: string[]; userId: number | null; userName: string; userColor: string; at: string };
 type Chg = { id: number; field: string; oldValue: string | null; newValue: string | null; userId: number | null; userName: string; userColor: string; at: string };
@@ -211,7 +213,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
               <button onClick={() => { setOpenField("phones"); setTimeout(() => document.getElementById("field-phones")?.scrollIntoView({ block: "center", behavior: "smooth" }), 50); }} className={`${ACTION} border border-dashed border-edge bg-white text-muted`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Add phone</span></button>
             )}
             <a href={lead.phones ? `https://wa.me/${waNumber(lead.phones)}` : undefined} target="_blank" rel="noreferrer" aria-disabled={!lead.phones} className={`${ACTION} border border-edge bg-white ${lead.phones ? "text-ink" : "pointer-events-none text-muted opacity-60"}`}><Icon name="whatsapp" size={18} className="text-brand" /><span className="max-w-full truncate">WhatsApp</span></a>
-            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lead.name} ${lead.address || lead.location} Lahore`)}`} target="_blank" rel="noreferrer" className={`${ACTION} border border-edge bg-white`}><Icon name="pin" size={18} className="text-brand" /><span className="max-w-full truncate">Map</span></a>
+            <a href={lead.lat != null ? `https://www.google.com/maps/search/?api=1&query=${lead.lat},${lead.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lead.name} ${lead.address || lead.location} Lahore`)}`} target="_blank" rel="noreferrer" className={`${ACTION} border border-edge bg-white`}><Icon name="pin" size={18} className="text-brand" /><span className="max-w-full truncate">Map</span></a>
           </div>
           {/* where things stand: the last contact and the next follow-up */}
           {lastContact ? (
@@ -346,6 +348,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
               onSaved={() => { if (!local) router.refresh(); }} />
           ))}
         </div>
+        <LeadPosition lead={lead} local={local} />
 
       </div>
 
@@ -416,7 +419,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
         pdfQuery={(() => { const n = issued.find((x) => x.id === sending); return n ? pdfQ(n) : ""; })()}
         printWith={(() => { const n = issued.find((x) => x.id === sending); return n && lacks(n) ? <ReprintOptions d={reprint} o={ropts} set={setRopts} collapsible /> : null; })()}
         onClose={() => { setSending(null); router.refresh(); }} /> : null}
-      {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons, contactPerson: lead.contactPerson, phones: lead.phones, businessStarted: lead.businessStarted }} today={today} initialKind={logOpen.kind} nearby={nearby} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
+      {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons, contactPerson: lead.contactPerson, phones: lead.phones, businessStarted: lead.businessStarted, geo: lead.geo ?? "" }} today={today} initialKind={logOpen.kind} nearby={nearby} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
     </div>
   );
 }

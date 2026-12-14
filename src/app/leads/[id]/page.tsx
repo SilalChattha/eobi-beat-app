@@ -62,6 +62,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
         status: f.lead.status, nextFollowUp: f.lead.nextFollowUp, followUpNote: f.lead.followUpNote, extra: f.lead.extra,
         starred: f.lead.starred, resolvedAt: f.lead.resolvedAt ? iso(f.lead.resolvedAt) : null,
         resolvedBy: f.lead.resolvedBy ? (f.members.find((m) => m.id === f.lead.resolvedBy)?.name ?? "a colleague") : null,
+        lat: f.lead.lat, lng: f.lead.lng, geo: f.lead.geo,
       }}
       fieldDefs={f.campaign?.fieldDefs ?? []}
       campaignName={f.campaign?.name ?? ""}

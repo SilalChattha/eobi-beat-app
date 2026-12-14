@@ -67,7 +67,7 @@ async function localReady() {
 /** Pages the saved copy can show (keep in step with localSupports in components/local/LocalApp.tsx). */
 function localPath(url) {
   const p = url.pathname;
-  return p === "/" || p === "/leads" || p === "/leads/new" || /^\/leads\/-?\d+$/.test(p) || p === "/directory" || p === "/notices/new" || p === "/view" || p === "/activity";
+  return p === "/" || p === "/leads" || p === "/leads/new" || /^\/leads\/-?\d+$/.test(p) || p === "/directory" || p === "/notices/new" || p === "/view" || p === "/activity" || p === "/near";
 }
 const toLocal = (url) => Response.redirect(new URL(`${LOCAL}?u=${encodeURIComponent(url.pathname + url.search)}`, self.location.origin).toString(), 302);
 

@@ -7,7 +7,7 @@ type L = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 declare global { interface Window { L?: L } }
 
 /** Leaflet (OpenStreetMap), bundled with the app and loaded only on this screen. */
-async function loadLeaflet(): Promise<L> {
+export async function loadLeaflet(): Promise<L> {
   if (window.L) return window.L;
   const mod = await import("leaflet");
   window.L = (mod as { default?: L }).default ?? mod;

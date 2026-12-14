@@ -1,5 +1,5 @@
 import {
-  pgTable, serial, text, integer, boolean, timestamp, date, jsonb, primaryKey, index, uniqueIndex,
+  pgTable, serial, text, integer, boolean, timestamp, date, jsonb, primaryKey, index, uniqueIndex, doublePrecision,
 } from "drizzle-orm/pg-core";
 
 /** A regional office: its letterhead, letter wording and the shared dispatch serial. */
@@ -102,6 +102,15 @@ export const leads = pgTable("leads", {
   /** Resolved leads drop out of Today, counts, letters due and bulk notices until reopened. */
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   resolvedBy: integer("resolved_by"),
+  /**
+   * Where it is, for Near me. `geo` says how it was found, most exact first:
+   * site (GPS while visiting), map (pin set by hand), finder (Lead Finder), building (shares its building's
+   * position), lookup (building found by name on OpenStreetMap). '' = not on the map yet.
+   */
+  lat: doublePrecision("lat"),
+  lng: doublePrecision("lng"),
+  geo: text("geo").notNull().default(""),
+  geoAt: timestamp("geo_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   updatedBy: integer("updated_by").references(() => users.id),
@@ -308,3 +317,17 @@ export const refReservations = pgTable("ref_reservations", {
   returnedAt: timestamp("returned_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("ref_res_user_idx").on(t.userId)]);
+
+/** A building's position (keyed by its normalised name per office): looked up once by name, or pinned on site. */
+export const places = pgTable("places", {
+  id: serial("id").primaryKey(),
+  officeId: integer("office_id").notNull().references(() => offices.id),
+  key: text("key").notNull(),
+  name: text("name").notNull().default(""),
+  query: text("query").notNull().default(""),
+  lat: doublePrecision("lat"),
+  lng: doublePrecision("lng"),
+  /** lookup | site | map | finder; "none" = looked up and not found */
+  source: text("source").notNull().default(""),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("places_office_key").on(t.officeId, t.key)]);

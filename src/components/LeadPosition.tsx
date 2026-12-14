@@ -1,0 +1,81 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Icon } from "./Icon";
+import { MapPicker, parseLocation } from "./MapPicker";
+import { clearPositionAction, setPositionAction } from "@/app/near/actions";
+
+const SAID: Record<string, string> = {
+  site: "Pinned on site",
+  map: "Set on the map",
+  finder: "From Lead Finder (Google Maps)",
+  building: "Its building's position",
+  lookup: "Building found by name, approximate",
+};
+
+/** Where the business is, for Near me: see it, pin it where I'm standing, set it on the map, or take it off. */
+export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number | null; lng?: number | null; geo?: string }; local: boolean }) {
+  const router = useRouter();
+  const has = lead.lat != null && lead.lng != null;
+  const [mode, setMode] = useState<null | "map">(null);
+  const [spot, setSpot] = useState<[number, number] | null>(has ? [lead.lat!, lead.lng!] : null);
+  const [paste, setPaste] = useState("");
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+
+  const save = async (p: { lat: number; lng: number }, source: "site" | "map") => {
+    const r = await setPositionAction(lead.id, p, source);
+    setBusy("");
+    if (r.error) { setMsg(r.error); return; }
+    setMsg(r.shared ? `Saved. ${r.shared} other business${r.shared === 1 ? "" : "es"} in the same building ${r.shared === 1 ? "was" : "were"} placed too.` : "Saved.");
+    setMode(null); router.refresh();
+  };
+  const here = () => {
+    if (!("geolocation" in navigator)) { setMsg("This phone can't share its location."); return; }
+    setBusy("here"); setMsg("");
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        if (p.coords.accuracy > 100) { setBusy(""); setMsg(`Your location is too rough to pin it (±${Math.round(p.coords.accuracy)} m). Step outside and try again, or set it on the map.`); return; }
+        save({ lat: p.coords.latitude, lng: p.coords.longitude }, "site");
+      },
+      (e) => { setBusy(""); setMsg(e.code === 1 ? "Location is blocked for this app. Allow it in the browser's site settings." : "Couldn't get your location. Try again outside."); },
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
+    );
+  };
+  const clear = async () => {
+    setBusy("clear");
+    const r = await clearPositionAction(lead.id);
+    setBusy("");
+    if (r.error) setMsg(r.error); else { setMsg("Taken off the map."); router.refresh(); }
+  };
+
+  return (
+    <div className="card flex flex-col gap-2.5 p-3.5" id="position">
+      <div className="flex items-center gap-2.5">
+        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${has ? "bg-brand-tint text-brand" : "bg-paper text-muted"}`}><Icon name="locate" size={16} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-semibold">{has ? "On the map" : "Not on the map yet"}</span>
+          <span className="block text-[12px] text-muted">{has ? SAID[lead.geo ?? ""] ?? "Position saved" : "Pin it so it shows in Near me"}</span>
+        </span>
+        {has ? <a href={`https://www.google.com/maps/search/?api=1&query=${lead.lat},${lead.lng}`} target="_blank" rel="noreferrer" className="shrink-0 text-[13px] font-semibold text-brand">View</a> : null}
+      </div>
+      {local ? <span className="text-[12px] text-muted">Changing it needs a connection.</span> : mode === "map" ? (
+        <div className="flex flex-col gap-2">
+          <MapPicker center={spot} radius={12} onChange={setSpot} />
+          <input className="input text-[14px]" value={paste} onChange={(e) => { setPaste(e.target.value); const c = parseLocation(e.target.value); if (c) setSpot(c); }} placeholder="…or paste a Google Maps link / coordinates" />
+          <div className="flex gap-2">
+            <button onClick={() => setMode(null)} className="btn btn-ghost min-h-11 flex-1">Cancel</button>
+            <button disabled={!spot || !!busy} onClick={() => { setBusy("map"); save({ lat: spot![0], lng: spot![1] }, "map"); }} className="btn btn-primary min-h-11 flex-1">{busy === "map" ? "Saving…" : "Save this spot"}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <button onClick={here} disabled={!!busy} className="btn btn-ghost min-h-10 flex-1 gap-1.5 text-[13px]"><Icon name="locate" size={15} />{busy === "here" ? "Getting location…" : "I'm here, pin it"}</button>
+          <button onClick={() => { setMode("map"); setMsg(""); }} disabled={!!busy} className="btn btn-ghost min-h-10 flex-1 gap-1.5 text-[13px]"><Icon name="pin" size={15} />Set on map</button>
+          {has && lead.geo !== "site" && lead.geo !== "map" ? <button onClick={clear} disabled={!!busy} className="w-full text-left text-[12px] font-semibold text-muted underline">Wrong place? Take it off the map</button> : null}
+        </div>
+      )}
+      {msg ? <p className="text-[12px] text-soft">{msg}</p> : null}
+    </div>
+  );
+}

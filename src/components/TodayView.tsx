@@ -95,8 +95,9 @@ export function TodayView({ m, initialTab = "" }: { m: TodayModel; initialTab?: 
       </section>
 
       {/* quick actions */}
-      <section className="grid grid-cols-3 gap-2.5">
-        <Action href="/plan?n=10" icon="pin" label="Plan visits" tone="brand" />
+      <section className="grid grid-cols-4 gap-2">
+        <Action href="/near" icon="locate" label="Near me" tone="brand" />
+        <Action href="/plan?n=10" icon="pin" label="Plan visits" />
         <Action href="/directory" icon="shield" label="Is it registered?" />
         <Action href="/leads/new" icon="plus" label="Add business" />
       </section>
@@ -263,7 +264,7 @@ function Stat({ label, v, href }: { label: string; v: [number, number]; href: st
 
 function Action({ href, icon, label, tone }: { href: string; icon: string; label: string; tone?: "brand" }) {
   return (
-    <Link href={href} className={`flex flex-col items-start gap-2.5 rounded-2xl p-3.5 ${tone === "brand" ? "bg-brand text-white" : "border border-line bg-white"}`}>
+    <Link href={href} className={`flex flex-col items-start gap-2 rounded-2xl p-3 ${tone === "brand" ? "bg-brand text-white" : "border border-line bg-white"}`}>
       <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tone === "brand" ? "bg-white/15" : "bg-brand-tint text-brand"}`}><Icon name={icon} size={18} /></span>
       <span className="text-[13px] font-semibold leading-tight">{label}</span>
     </Link>

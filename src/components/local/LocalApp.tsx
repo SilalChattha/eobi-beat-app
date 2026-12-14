@@ -24,12 +24,13 @@ import { directoryOnPhone } from "@/lib/local/directory";
 import { LocalGenerate } from "./LocalGenerate";
 import { LocalPdf } from "./LocalPdf";
 import { LocalNewLead } from "./LocalNewLead";
+import { NearMe } from "@/components/NearMe";
 import type { FeedItem } from "@/lib/server";
 
 /** Paths these screens can show from the phone's copy. */
 export function localSupports(path: string) {
   const p = path.split("?")[0];
-  return p === "/" || p === "/leads" || p === "/leads/new" || /^\/leads\/-?\d+$/.test(p) || p === "/directory" || p === "/notices/new" || p === "/view" || p === "/activity";
+  return p === "/" || p === "/leads" || p === "/leads/new" || /^\/leads\/-?\d+$/.test(p) || p === "/directory" || p === "/notices/new" || p === "/view" || p === "/activity" || p === "/near";
 }
 export const localHref = (path: string) => `/local?u=${encodeURIComponent(path)}`;
 
@@ -111,6 +112,7 @@ function App() {
   if (path === "/notices/new") return chrome(<LocalGenerate d={d} ids={(sp.get("ids") ?? "").split(",").map(Number).filter(Boolean)} />, false);
   if (path === "/view") return <LocalPdf d={d} src={sp.get("src") ?? ""} name={sp.get("name") ?? "EOBI notice"} back={sp.get("back") ?? "/"} />;
   if (path === "/activity") return chrome(<LocalActivity d={d} />);
+  if (path === "/near") return chrome(<NearMe local initial={{ left: 0, leads: d.leads.map((l) => ({ id: l.id, name: l.name, address: l.address, location: l.location, area: l.area, status: l.status, starred: l.starred, resolved: l.resolved, lat: l.lat ?? null, lng: l.lng ?? null, geo: l.geo ?? "" })) }} />);
   return chrome(<NotHere what="This screen needs a connection." path={target} />);
 }
 

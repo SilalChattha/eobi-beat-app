@@ -107,7 +107,13 @@ function findBuilding(text: string): string {
       const name: string[] = [];
       let j = i - 1;
       while (j >= 0 && name.length < 4 && /^[A-Za-z][A-Za-z'.&-]*$/.test(toks[j]) && !STOP.test(toks[j].replace(/\.$/, ""))) name.unshift(toks[j--]);
-      if (!name.length) continue;
+      if (!name.length) {
+        // "Mall of Lahore", "Centre of Excellence": the building word first
+        const after = toks.slice(i + 1);
+        if (/^of$/i.test(after[0] ?? "") && /^[A-Z][A-Za-z'.&-]+$/.test(after[1] ?? "") && !(j >= 0 && NEAR.test(toks[j])))
+          return tidy([toks[i], "of", ...after.slice(1, 3).filter((w) => /^[A-Z][A-Za-z'.&-]+$/.test(w))].join(" "));
+        continue;
+      }
       if (j >= 0 && NEAR.test(toks[j])) continue; // "near Siddique Trade Center" is a landmark, not where they are
       if (/^(market|square|court|house)$/i.test(toks[i]) && name.length === 1 && /^(main|new|old|super|liberty)$/i.test(name[0])) continue;
       return tidy([...name, toks[i].replace(/[.:]$/, "")].join(" "));

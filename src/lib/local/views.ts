@@ -133,6 +133,7 @@ export function leadProps(d: LocalData, id: number) {
       id: l.id, name: l.name, address: l.address, location: l.location, area: l.area, category: l.category, contactPerson: l.contactPerson, phones: l.phones,
       businessStarted: l.businessStarted, insuredPersons: l.insuredPersons, eobiNo: l.eobiNo, status: l.status, nextFollowUp: l.nextFollowUp,
       followUpNote: l.followUpNote, extra: l.extra ?? {}, starred: l.starred, resolvedAt: l.resolved ? l.updatedAt : null, resolvedBy: null,
+      lat: l.lat ?? null, lng: l.lng ?? null, geo: l.geo ?? "",
     },
     fieldDefs: (camp?.fieldDefs ?? []) as never,
     campaignName: camp?.name ?? "",
