@@ -14,14 +14,7 @@ export async function loadLeaflet(): Promise<L> {
   return window.L;
 }
 
-/** Coordinates from "31.51, 74.35", a Google Maps link (…/@31.51,74.35,17z or …!3d31.51!4d74.35) or a plus-code-free URL. */
-export function parseLocation(text: string): [number, number] | null {
-  const t = decodeURIComponent(text.trim());
-  const m = t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || t.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || t.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || t.match(/^(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)$/);
-  if (!m) return null;
-  const lat = Number(m[1]), lng = Number(m[2]);
-  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
-}
+export { parseLocation } from "@/lib/olc";
 
 /** Tap the map to drop the search centre; the circle shows the radius. */
 export function MapPicker({ center, radius, onChange, circles = [] }: {

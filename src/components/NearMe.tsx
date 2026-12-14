@@ -6,13 +6,13 @@ import { Icon } from "./Icon";
 import { loadLeaflet } from "./MapPicker";
 import { statusOf } from "@/lib/constants";
 import { parseUnit, placeKey, placeList } from "@/lib/places";
-import { locateSomeAction } from "@/app/near/actions";
+import { placeSomeAction, type PlaceResult } from "@/app/near/actions";
 
 export type NearLead = {
   id: number; name: string; address: string; location: string; area: string; status: string;
   starred: boolean; resolved: boolean; lat: number | null; lng: number | null; geo: string;
 };
-export type NearData = { leads: NearLead[]; left: number };
+export type NearData = { leads: NearLead[]; left: number; lookups?: "address" | "building" };
 type Pos = { lat: number; lng: number; acc: number; at: number; picked?: boolean };
 type Group = { key: string; building: string; lat: number; lng: number; dist: number; approx: boolean; items: (NearLead & { floor: string; sort: number })[] };
 
@@ -38,7 +38,7 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
   const [only, setOnly] = useState<"all" | "not_visited" | "starred">("all");
   const [view, setView] = useState<"list" | "map">("list");
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [locating, setLocating] = useState<{ looked: number; found: number; left: number; error?: string } | null>(null);
+  const [run, setRun] = useState<(PlaceResult & { going: boolean; start: number }) | null>(null);
   const picked = useRef(false);
 
   const load = useCallback(async () => {
@@ -95,26 +95,66 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
   const count = inside.reduce((n, g) => n + g.items.length, 0);
   const counts = RADII.map((r) => groups.filter((g) => g.dist <= r).reduce((n, g) => n + g.items.length, 0));
 
-  const locate = async () => {
-    let acc = { looked: 0, found: 0, left: data?.left ?? 0 };
-    setLocating(acc);
-    for (let i = 0; i < 200; i++) {
-      const r = await locateSomeAction();
-      if (r.error) { setLocating({ ...acc, error: r.error }); await load(); return; }
-      acc = { looked: acc.looked + r.looked, found: acc.found + r.found, left: r.left };
-      setLocating({ ...acc });
-      if (i % 3 === 2) await load();
-      if (!r.left || !r.looked) break;
+  // place everything that can be placed: the server does a batch per call, the phone keeps asking
+  const place = async () => {
+    const zero = { sheet: 0, code: 0, finder: 0, address: 0, building: 0, looked: 0, found: 0, left: data?.left ?? 0 };
+    let acc: PlaceResult & { going: boolean; start: number } = { ...zero, going: true, start: unplaced };
+    setRun(acc);
+    for (let i = 0; i < 400; i++) {
+      const r = await placeSomeAction();
+      const moved = r.sheet + r.code + r.finder + r.address + r.building + r.looked;
+      acc = { sheet: acc.sheet + r.sheet, code: acc.code + r.code, finder: acc.finder + r.finder, address: acc.address + r.address, building: acc.building + r.building,
+        looked: acc.looked + r.looked, found: acc.found + r.found, left: r.left, going: !r.error && r.left > 0 && moved > 0, start: acc.start, error: r.error };
+      setRun({ ...acc });
+      if (i % 4 === 3) await load();
+      if (!acc.going) break;
     }
     await load();
-    setLocating({ ...acc, left: 0 });
+    setRun((x) => (x ? { ...x, going: false } : x));
   };
+  const placedTotal = run ? run.sheet + run.code + run.finder + run.address + run.building : 0;
+  const top = !!data && unplaced > 0 && placed.length < live.length / 2;
+  const placeCard = data && unplaced ? (
+    <div className={`card flex flex-col gap-2.5 p-3.5 ${top ? "ring-1 ring-brand/30" : ""}`}>
+      <span className="text-[15px] font-semibold">{unplaced.toLocaleString()} of {live.length.toLocaleString()} aren&apos;t on the map yet</span>
+      {run ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="h-1.5 overflow-hidden rounded-full bg-paper"><div className="h-full bg-brand transition-all" style={{ width: `${run.going ? Math.min(95, Math.round((100 * (run.start - unplaced)) / Math.max(1, run.start)) + 5) : 100}%` }} /></div>
+          <span className="text-[12px] text-soft">
+            {run.going ? "Placing… " : run.error ? "" : "Done. "}
+            {placedTotal ? `${placedTotal.toLocaleString()} placed` : run.going ? "" : "Nothing more could be placed"}
+            {placedTotal ? `: ${[[run.code, "from map codes"], [run.sheet, "from the sheet's links"], [run.finder, "from Lead Finder"], [run.address, "by address"], [run.building, "sharing their building"]].filter(([n]) => n).map(([n, l]) => `${(n as number).toLocaleString()} ${l}`).join(", ")}` : ""}
+            {run.going && run.left ? `. ${run.left.toLocaleString()} still to look up` : ""}
+          </span>
+          {run.error ? <span className="text-[12px] text-[#9A2A1C]">{run.error}</span> : null}
+        </div>
+      ) : null}
+      {local ? (
+        <span className="text-[12px] text-soft">This is the saved copy. Tap <b>Open live</b> at the top to place them automatically.</span>
+      ) : !run?.going && data.left > 0 ? (
+        <>
+          <span className="text-[12px] text-soft">
+            The app places them from what&apos;s already there: Google map codes in the address (like &ldquo;G8FX+469&rdquo;), Google Maps links or coordinates in the sheet, Lead Finder
+            {data.lookups === "building" ? ", and building names looked up on OpenStreetMap (approximate)." : ", and each full address looked up on Google."}
+          </span>
+          <button onClick={place} className="btn btn-primary min-h-12 gap-1.5"><Icon name="locate" size={16} />Place them automatically</button>
+        </>
+      ) : null}
+      <span className="text-[12px] text-muted">Any that are left get placed exactly when you log an in-person visit (the app saves where you&apos;re standing), or from the business page. One business placed places its whole building.</span>
+    </div>
+  ) : null;
 
   const toggle = (k: string) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
   return (
     <div className="flex flex-col gap-3 pb-10">
-      <PageHeader title="Near me" sub="Your businesses around you, nearest first" back="/" />
+      <PageHeader title="Near me" sub="Your businesses, nearest first" back="/" right={
+        <div className="flex shrink-0 rounded-full border border-edge bg-white p-0.5" role="tablist" aria-label="View">
+          {(["list", "map"] as const).map((v) => (
+            <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-semibold ${view === v ? "bg-brand text-white" : "text-soft"}`}>{v === "list" ? "List" : "Map"}</button>
+          ))}
+        </div>
+      } />
       <div className="mx-4 flex flex-col gap-3 lg:mx-0">
         {/* where I am */}
         <div className="card flex items-center gap-3 p-3.5">
@@ -128,6 +168,8 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
           {posErr || pos?.picked ? <button onClick={follow} className="shrink-0 text-[13px] font-semibold text-brand">{pos?.picked ? "Use my location" : "Try again"}</button> : null}
         </div>
 
+        {top ? placeCard : null}
+
         {/* how far, what */}
         <div className="grid grid-cols-5 gap-1 rounded-2xl border border-edge bg-white p-1" role="tablist" aria-label="How far">
           {RADII.map((r, i) => (
@@ -137,17 +179,10 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex flex-1 gap-1.5 overflow-x-auto">
-            {([["all", "All open"], ["not_visited", "Not visited"], ["starred", "Starred"]] as const).map(([k, l]) => (
-              <button key={k} onClick={() => setOnly(k)} className={`chip shrink-0 ${only === k ? "chip-on" : ""}`}>{l}</button>
-            ))}
-          </div>
-          <div className="flex shrink-0 rounded-full border border-edge bg-white p-0.5" role="tablist">
-            {(["list", "map"] as const).map((v) => (
-              <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)} className={`min-h-8 rounded-full px-3 text-[13px] font-semibold ${view === v ? "bg-brand text-white" : "text-soft"}`}>{v === "list" ? "List" : "Map"}</button>
-            ))}
-          </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {([["all", "All open"], ["not_visited", "Not visited"], ["starred", "Starred"]] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setOnly(k)} className={`chip min-w-0 px-2 ${only === k ? "chip-on" : ""}`}>{l}</button>
+          ))}
         </div>
 
         {loadErr ? <p className="rounded-xl bg-[#FDECEC] px-3 py-2 text-[13px] text-[#9A2A1C]">{loadErr} <button onClick={load} className="font-semibold underline">Retry</button></p> : null}
@@ -156,7 +191,7 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
           <NearMap groups={groups} pos={pos} radius={radius} onPick={(p) => { picked.current = true; setPos({ ...p, acc: 0, at: Date.now(), picked: true }); }} />
         ) : !data ? (
           <p className="py-6 text-center text-[13px] text-muted">Loading your businesses…</p>
-        ) : !pos ? null : !inside.length ? (
+        ) : !pos || !placed.length ? null : !inside.length ? (
           <div className="card flex flex-col items-center gap-1 p-5 text-center">
             <span className="text-[14px] font-semibold">Nothing within {fmtDist(radius)}</span>
             <span className="text-[13px] text-muted">{groups.length ? `The nearest is ${groups[0].building || groups[0].items[0].name}, ${fmtDist(groups[0].dist)} away.` : "None of your businesses are on the map yet."}</span>
@@ -171,29 +206,7 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
           </>
         )}
 
-        {/* businesses not on the map yet */}
-        {data && unplaced ? (
-          <div className="card flex flex-col gap-2 p-3.5">
-            <span className="text-[14px] font-semibold">{unplaced} of {live.length} aren&apos;t on the map yet</span>
-            {locating ? (
-              <div className="flex flex-col gap-1.5">
-                <div className="h-1.5 overflow-hidden rounded-full bg-paper"><div className="h-full bg-brand transition-all" style={{ width: `${Math.round((100 * locating.looked) / Math.max(1, locating.looked + locating.left))}%` }} /></div>
-                <span className="text-[12px] text-muted">
-                  {locating.error ? <span className="text-[#9A2A1C]">{locating.error}</span>
-                    : locating.left ? `Looking up buildings… ${locating.looked} checked, ${locating.found} found, ${locating.left} to go`
-                    : `Done: ${locating.found} of ${locating.looked} buildings found on the map.`}
-                </span>
-              </div>
-            ) : null}
-            {!local && data.left && !(locating && !locating.error && locating.left) ? (
-              <>
-                <span className="text-[12px] text-muted">Look up their {data.left} building{data.left === 1 ? "" : "s"} by name on the map. Positions found this way are approximate.</span>
-                <button onClick={locate} className="btn btn-primary min-h-11 gap-1.5"><Icon name="locate" size={16} />Find buildings on the map</button>
-              </>
-            ) : null}
-            <span className="text-[12px] text-muted">The rest get placed exactly when you log an in-person visit (the app saves where you&apos;re standing), or set it on the business page. One business pinned places its whole building.</span>
-          </div>
-        ) : null}
+        {!top ? placeCard : null}
       </div>
     </div>
   );

@@ -80,8 +80,10 @@ export async function logActivity(me: Me, input: LogInput) {
   // standing at the business: its position, unless it already has one set on site or by hand
   const pos = input.pos;
   if (input.kind === "visit" && pos && Number.isFinite(pos.lat) && Number.isFinite(pos.lng) && pos.acc <= 100 && lead.geo !== "site" && lead.geo !== "map") {
-    const { setLeadPosition } = await import("./geo");
-    await setLeadPosition(me, lead.id, pos, "site");
+    try {
+      const { setLeadPosition } = await import("./geo");
+      await setLeadPosition(me, lead.id, pos, "site");
+    } catch (e) { console.error("visit position not saved", e); }
   }
   // @mentions: match "@Firstname" against other members of the beat
   if (input.note && input.note.includes("@")) {

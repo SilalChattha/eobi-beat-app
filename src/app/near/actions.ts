@@ -1,13 +1,15 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requireMe } from "@/lib/session";
-import { clearLeadPosition, locateSome, setLeadPosition } from "@/lib/geo";
+import { clearLeadPosition, placeSome, setLeadPosition } from "@/lib/geo";
 
-/** Find a few more buildings on the map; the screen calls again until `left` is 0. */
-export async function locateSomeAction(): Promise<{ looked: number; found: number; left: number; placed: number; error?: string }> {
+export type PlaceResult = { sheet: number; code: number; finder: number; address: number; building: number; looked: number; found: number; left: number; error?: string };
+
+/** Place another batch of businesses on the map; the screen calls again until `left` is 0. */
+export async function placeSomeAction(): Promise<PlaceResult> {
   const me = await requireMe();
-  try { return await locateSome(me); }
-  catch (e) { return { looked: 0, found: 0, left: 0, placed: 0, error: (e as Error).message }; }
+  try { const r = await placeSome(me); revalidatePath("/near"); return r; }
+  catch (e) { return { sheet: 0, code: 0, finder: 0, address: 0, building: 0, looked: 0, found: 0, left: 0, error: (e as Error).message }; }
 }
 
 export async function setPositionAction(leadId: number, p: { lat: number; lng: number }, source: "site" | "map"): Promise<{ shared?: number; error?: string }> {
