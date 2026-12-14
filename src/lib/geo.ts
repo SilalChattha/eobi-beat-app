@@ -99,6 +99,22 @@ export async function clearLeadPosition(me: Me, leadId: number) {
 
 // ---------------------------------------------------------------- placing businesses automatically
 
+/** A place by the name and address a map link carried ("Vogue Towers Lahore, 15-…"), on OpenStreetMap. */
+export async function findByName(me: Me, text: string): Promise<Pt | null> {
+  const parts = text.split(",").map((x) => x.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  const b = me.beatIds[0];
+  const city = b ? await cityOf(await officeOfBeat(b)) : "Lahore";
+  const name = parts[0].replace(new RegExp(`\\s+${city}$`, "i"), "");
+  return lookUpBuilding(name, parts.slice(1, 3).join(", "), city, me.email, cityCentre(city)).catch(() => null);
+}
+
+/** The centre of the city my office is in (to tell a real position from a wrong one). */
+export async function myCityCentre(me: Me) {
+  const b = me.beatIds[0];
+  return cityCentre(b ? await cityOf(await officeOfBeat(b)) : "Lahore");
+}
+
 /** The city an office is in: the last line of its letterhead address ("Lahore"). */
 async function cityOf(officeId: number) {
   const [o] = await db.select({ addressLines: offices.addressLines }).from(offices).where(eq(offices.id, officeId));
@@ -308,7 +324,7 @@ export async function placeSome(me: Me, max = 8) {
       for (let i = 0; i < batch.length; i += 6) {
         await Promise.all(batch.slice(i, i + 6).map(async ({ r, link }) => {
           const o = officeOf.get(r.beatId)!;
-          let p = await positionFromLink(link).catch(() => null);
+          let p = await positionFromLink(link, refs.get(o)).catch(() => null);
           if (p && km(p, refs.get(o)!) > 80) p = null;
           await db.insert(places).values({ officeId: o, key: linkKey(link), name: link.slice(0, 200), query: "link", lat: p?.lat ?? null, lng: p?.lng ?? null, source: p ? "sheet" : "none" }).onConflictDoNothing();
           if (p) got.push({ id: r.id, ...p, geo: "sheet" });

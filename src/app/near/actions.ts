@@ -38,11 +38,19 @@ export async function sheetLinksAction(campaignId: number, header: string, items
 }
 
 /** A position from a pasted map link, short ones (maps.app.goo.gl/…) included. */
-export async function linkPositionAction(link: string): Promise<{ lat?: number; lng?: number; error?: string; detail?: string }> {
-  await requireMe();
+export async function linkPositionAction(link: string): Promise<{ lat?: number; lng?: number; approx?: boolean; error?: string; detail?: string }> {
+  const me = await requireMe();
   try {
     const L = await import("@/lib/links");
-    const p = await L.positionFromLink(link);
-    return p ?? { error: "Couldn't find a position in that link. Drop the pin on the map instead, or in Google Maps long-press the spot and paste the numbers it shows (like 31.5108, 74.3433).", detail: L.lastTrail } as { error: string; detail: string };
+    const { myCityCentre } = await import("@/lib/geo");
+    const p = await L.positionFromLink(link, await myCityCentre(me));
+    if (p) return p;
+    // the page had no position, but the link named the place: look the name up on the open map
+    if (L.lastQuery) {
+      const { findByName } = await import("@/lib/geo");
+      const q = await findByName(me, L.lastQuery);
+      if (q) return { ...q, approx: true, detail: L.lastQuery } as { lat: number; lng: number; approx: boolean; detail: string };
+    }
+    return { error: "Couldn't find a position in that link. Drop the pin on the map instead, or in Google Maps long-press the spot and paste the numbers it shows (like 31.5108, 74.3433).", detail: L.lastTrail } as { error: string; detail: string };
   } catch { return { error: "Couldn't open that link just now. Try again, or drop the pin on the map." }; }
 }

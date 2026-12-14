@@ -22,7 +22,7 @@ export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number
   const [paste, setPaste] = useState("");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
-  const [reading, setReading] = useState<"" | "busy" | "ok" | "bad">("");
+  const [reading, setReading] = useState<"" | "busy" | "ok" | "approx" | "bad">("");
   const seq = useRef(0);
 
   // coordinates in the text are read straight away; a share link (maps.app.goo.gl/…) is followed on the server
@@ -36,7 +36,7 @@ export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number
     setReading("busy");
     const r = await linkPositionAction(t);
     if (n !== seq.current) return;
-    if (r.lat != null && r.lng != null) { setSpot([r.lat, r.lng]); setReading("ok"); setMsg(""); }
+    if (r.lat != null && r.lng != null) { setSpot([r.lat, r.lng]); setReading(r.approx ? "approx" : "ok"); setMsg(""); }
     else { setReading("bad"); setMsg(`${r.error ?? "Couldn't read that link."}${r.detail ? `\n(${r.detail})` : ""}`); }
   };
 
@@ -81,7 +81,8 @@ export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number
           <MapPicker center={spot} radius={12} onChange={setSpot} />
           <input className="input text-[14px]" value={paste} onChange={(e) => onPaste(e.target.value)} placeholder="…or paste a Google Maps link / coordinates" aria-label="Map link or coordinates" />
           {reading === "busy" ? <span className="text-[12px] text-muted">Reading the link…</span>
-            : reading === "ok" && paste ? <span className="text-[12px] font-semibold text-brand">Found it — the pin is on the map. Check it, then save.</span> : null}
+            : reading === "ok" && paste ? <span className="text-[12px] font-semibold text-brand">Found it — the pin is on the map. Check it, then save.</span>
+            : reading === "approx" && paste ? <span className="text-[12px] font-semibold text-[#7A4300]">Found by the place&apos;s name on the open map, so it may be a little off. Drag the pin onto the building if needed, then save.</span> : null}
           <div className="flex gap-2">
             <button onClick={() => setMode(null)} className="btn btn-ghost min-h-11 flex-1">Cancel</button>
             <button disabled={!spot || !!busy} onClick={() => { setBusy("map"); save({ lat: spot![0], lng: spot![1] }, "map"); }} className="btn btn-primary min-h-11 flex-1">{busy === "map" ? "Saving…" : "Save this spot"}</button>
