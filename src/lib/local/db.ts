@@ -15,6 +15,8 @@ export type LLead = {
   starred: boolean; resolved: boolean; rowIndex: number; updatedAt: string; op?: string;
   /** map position for Near me (missing on copies saved before it existed) */
   lat?: number | null; lng?: number | null; geo?: string;
+  /** the people at the business (missing on copies saved before it existed) */
+  contacts?: { id: string; name: string; designation: string; phone: string }[];
 };
 export type LNotice = {
   id: number; leadId: number; batchId: number | null; type: string; refNo: string; issueDate: string; voided: boolean;

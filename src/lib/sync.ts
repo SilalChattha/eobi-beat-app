@@ -35,7 +35,7 @@ export async function pull(me: Me, cursor: Cursor | null) {
     area: leads.area, category: leads.category, contactPerson: leads.contactPerson, phones: leads.phones, businessStarted: leads.businessStarted,
     insuredPersons: leads.insuredPersons, eobiNo: leads.eobiNo, status: leads.status, nextFollowUp: leads.nextFollowUp, followUpNote: leads.followUpNote,
     extra: leads.extra, starred: leads.starred, resolved: sql<boolean>`${leads.resolvedAt} is not null`, rowIndex: leads.rowIndex, updatedAt: leads.updatedAt,
-    lat: leads.lat, lng: leads.lng, geo: leads.geo,
+    lat: leads.lat, lng: leads.lng, geo: leads.geo, contacts: leads.contacts,
   }).from(leads).where(and(inArray(leads.beatId, beatIds), since ? gt(leads.updatedAt, since) : undefined));
 
   const noticeRows = await db.select({

@@ -7,6 +7,7 @@ import { localDb, type LActivity, type LLead, type LNotice, type LOp } from "./d
 import { letterOf, type LetterKey } from "@/lib/constants";
 import { statusAfterLetter } from "@/lib/letters";
 import { addDays } from "@/lib/dates";
+import { cleanContacts, contactsOf, personLabel, summaryOf, withPerson } from "@/lib/contacts";
 
 let tempSeq = -1;
 /** A negative id not yet used on this phone (for records made before the server has them). */
@@ -28,6 +29,7 @@ async function patchLead(leadId: number, p: Patch, op: LOp) {
   const next: LLead = { ...l, updatedAt: op.at };
   for (const k of FIELDS) if (k in p) (next as Record<string, unknown>)[k] = p[k] === "" && (k === "nextFollowUp" || k === "businessStarted") ? null : p[k];
   if (p.extra && typeof p.extra === "object") next.extra = { ...l.extra, ...(p.extra as Record<string, string>) };
+  if (Array.isArray(p.contacts)) { next.contacts = cleanContacts(p.contacts); Object.assign(next, summaryOf(next.contacts)); }
   await db.put("leads", next);
 }
 
@@ -43,7 +45,8 @@ export async function applyLocal(op: LOp, meId: number) {
     case "log": {
       const leadId = Number(d.leadId);
       const cats = (d.categories as string[] | undefined) ?? [];
-      await addActivity({ leadId, userId: meId, kind: String(d.kind), outcome: cats.length ? cats.join(" · ") : String(d.outcome ?? ""), note: String(d.note ?? ""), meta: cats.length ? { categories: cats } : {}, at: String(d.at || op.at), op: op.id });
+      const metName = (d.contact as { name?: string; designation?: string } | null | undefined)?.name?.trim();
+      await addActivity({ leadId, userId: meId, kind: String(d.kind), outcome: cats.length ? cats.join(" · ") : String(d.outcome ?? ""), note: metName ? `Met ${personLabel({ name: metName, designation: (d.contact as { designation?: string }).designation ?? "" })}.${d.note ? ` ${String(d.note)}` : ""}` : String(d.note ?? ""), meta: cats.length ? { categories: cats } : {}, at: String(d.at || op.at), op: op.id });
       const p: Patch = {};
       if (d.status) p.status = d.status;
       if (d.followUp !== undefined) p.nextFollowUp = d.followUp;
@@ -51,6 +54,11 @@ export async function applyLocal(op: LOp, meId: number) {
       if (typeof d.contactPerson === "string" && d.contactPerson.trim()) p.contactPerson = d.contactPerson.trim();
       if (typeof d.phones === "string") p.phones = d.phones.trim();
       if (d.businessStarted !== undefined) p.businessStarted = d.businessStarted;
+      const met = d.contact as { name?: string; designation?: string; phone?: string } | null | undefined;
+      if (met?.name?.trim()) {
+        const l = await db.get("leads", leadId);
+        if (l) { p.contacts = withPerson(contactsOf(l), { name: met.name, designation: met.designation, phone: met.phone }); delete p.contactPerson; delete p.phones; }
+      }
       if (Object.keys(p).length) await patchLead(leadId, p, op);
       return [leadId];
     }

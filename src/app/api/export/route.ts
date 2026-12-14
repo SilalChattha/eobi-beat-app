@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { getMe, canSeeBeat } from "@/lib/session";
 import { statusOf } from "@/lib/constants";
 import { dmy } from "@/lib/dates";
+import { describeContacts } from "@/lib/contacts";
 
 export const runtime = "nodejs";
 
@@ -31,6 +32,7 @@ export async function GET(req: Request) {
     const mine = ns.filter((n) => n.leadId === l.id).sort((a, b) => a.issueDate.localeCompare(b.issueDate));
     o["Contact person (app)"] = l.contactPerson;
     o["Phone (app)"] = l.phones;
+    o["People (app)"] = l.contacts?.length > 1 || l.contacts?.[0]?.designation ? describeContacts(l.contacts) : "";
     o["Business started (app)"] = dmy(l.businessStarted);
     o["Status (app)"] = statusOf(l.status).label;
     o["Letters issued (app)"] = mine.map((n) => `${n.type} ${n.refNo} ${dmy(n.issueDate)}`).join("; ");

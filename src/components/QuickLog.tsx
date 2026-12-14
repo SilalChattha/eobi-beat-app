@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import { useBackClose } from "./useBackClose";
 import { addDays, niceDate } from "@/lib/dates";
 import { saveLog } from "@/lib/local/actions";
+import { DESIGNATIONS, personLabel, type Contact } from "@/lib/contacts";
 
 export type Nearby = { building: string; left?: number; next: { id: number; name: string; where: string }[] };
 
@@ -55,7 +56,7 @@ const FOLLOWS: { label: string; days: number | null }[] = [
  * next business in the same building that nobody has contacted yet.
  */
 export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
-  lead: { id: number; name: string; status: string; ips?: number | null; contactPerson?: string; phones?: string; businessStarted?: string | null; geo?: string };
+  lead: { id: number; name: string; status: string; ips?: number | null; contactPerson?: string; phones?: string; businessStarted?: string | null; geo?: string; contacts?: Contact[] };
   today: string; initialKind: string; nearby?: Nearby; onClose: () => void;
 }) {
   useBackClose(onClose);
@@ -87,14 +88,22 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
   const isCall = !isVisit;
   const [who, setWho] = useState<string | null>(null); // a WHO cat, or "none"
   const [noOne, setNoOne] = useState("Not available");  // what "none" means: Not available / No answer / Wrong number
-  // contact & business details: shown filled in, saved to the business if changed
-  const [name, setName] = useState(lead.contactPerson ?? "");
-  const [phone, setPhone] = useState(lead.phones ?? "");
+  // the person met (one of the business's people, or someone new, who then joins them) and when it started
+  const people = lead.contacts ?? [];
+  const [person, setPerson] = useState<string | null>(null); // a person's id, "new", or none
+  const [pName, setPName] = useState("");
+  const [pDesig, setPDesig] = useState("");
+  const [pPhone, setPPhone] = useState("");
   const [started, setStarted] = useState(lead.businessStarted ?? "");
-  const [details, setDetails] = useState(!lead.contactPerson || !lead.phones);
-  const nameChanged = name.trim() !== (lead.contactPerson ?? "").trim();
-  const phoneChanged = phone.trim() !== (lead.phones ?? "").trim();
+  const [details, setDetails] = useState(true);
   const startedChanged = started !== (lead.businessStarted ?? "");
+  const choose = (id: string | null) => {
+    setPerson(id);
+    const c = people.find((x) => x.id === id);
+    setPName(c?.name ?? ""); setPDesig(c?.designation ?? ""); setPPhone(c?.phone ?? "");
+  };
+  const metPerson = person && pName.trim() ? { name: pName.trim(), designation: pDesig.trim(), phone: pPhone.trim() } : null;
+  const nameChanged = !!metPerson, phoneChanged = false;
   const [outcome, setOutcome] = useState<string | null>(null);
   const [next, setNext] = useState<string[]>([]);
   const [follow, setFollow] = useState<number | null | "pick">(3);
@@ -134,8 +143,7 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
     const input = {
       leadId: lead.id, kind, categories: cats, note: note.trim(), followUp: followDate,
       insuredPersons: ips.trim() ? Math.max(0, Math.round(Number(ips))) : undefined,
-      contactPerson: nameChanged && name.trim() ? name.trim() : undefined,
-      phones: phoneChanged ? phone.trim() : undefined,
+      contact: metPerson,
       businessStarted: startedChanged ? (started || null) : undefined,
       status: showSuggest && applyStatus ? suggested : null, at: new Date().toISOString(),
       pos: pinIt && gps ? { lat: +gps.lat.toFixed(6), lng: +gps.lng.toFixed(6), acc: Math.round(gps.acc) } : null,
@@ -298,26 +306,46 @@ export function QuickLog({ lead, today, initialKind, nearby, onClose }: {
                 </div>
               </section>
 
-              {/* contact & business details, saved to the business */}
+              {/* the person met, and when the business started: saved to the business */}
               <section className="flex flex-col gap-2 rounded-xl border border-edge p-3">
                 <button onClick={() => setDetails(!details)} aria-expanded={details} className="flex items-center gap-2 text-left">
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-semibold">Contact &amp; business details</span>
+                    <span className="block text-[14px] font-semibold">{isVisit ? (cameIn ? "Who came?" : "Who did you meet?") : kind === "whatsapp" ? "Who did you message?" : "Who did you speak to?"}</span>
                     {details ? null : (
                       <span className="block truncate text-[12px] text-muted">
-                        {[name.trim() || "No contact person", phone.trim() || "no number", started ? `started ${niceDate(started)}` : "start date not set"].join(" · ")}
+                        {[metPerson ? personLabel(metPerson) : "Not said", started ? `started ${niceDate(started)}` : "start date not set"].join(" · ")}
                       </span>
                     )}
                   </span>
-                  {nameChanged || phoneChanged || startedChanged ? <span className="shrink-0 rounded-full bg-brand-tint px-2 py-0.5 text-[11px] font-semibold text-brand">Updated</span> : null}
+                  {metPerson || startedChanged ? <span className="shrink-0 rounded-full bg-brand-tint px-2 py-0.5 text-[11px] font-semibold text-brand">Updated</span> : null}
                   <span className="shrink-0 text-[13px] font-semibold text-brand">{details ? "Done" : "Edit"}</span>
                 </button>
                 {details ? (
                   <div className="flex flex-col gap-2">
-                    <label className="flex flex-col gap-0.5"><span className="label">Contact person</span>
-                      <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name of the person you deal with" autoComplete="off" /></label>
-                    <label className="flex flex-col gap-0.5"><span className="label">Contact number</span>
-                      <input className="input" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="03xx-xxxxxxx" autoComplete="off" /></label>
+                    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Person">
+                      {people.map((c) => (
+                        <button key={c.id} role="radio" aria-checked={person === c.id} onClick={() => choose(person === c.id ? null : c.id)}
+                          className={`chip !min-h-9 max-w-full gap-1 ${person === c.id ? "chip-on" : ""}`}>
+                          <span className="truncate">{c.name || c.phone}</span>{c.designation ? <span className={person === c.id ? "opacity-80" : "text-muted"}>· {c.designation}</span> : null}
+                        </button>
+                      ))}
+                      <button role="radio" aria-checked={person === "new"} onClick={() => { choose(person === "new" ? null : "new"); if (person !== "new" && who) setPDesig(WHO.find((w) => w.cat === who)?.label ?? ""); }}
+                        className={`chip !min-h-9 gap-1 ${person === "new" ? "chip-on" : ""}`}><Icon name="plus" size={14} />{people.length ? "Someone else" : "Add the person"}</button>
+                    </div>
+                    {person ? (
+                      <div className="flex flex-col gap-2 rounded-xl bg-paper p-2.5">
+                        {person === "new" ? (
+                          <label className="flex flex-col gap-0.5"><span className="label">Name</span>
+                            <input className="input" autoFocus value={pName} onChange={(e) => setPName(e.target.value)} placeholder="e.g. Ali Raza" autoComplete="off" /></label>
+                        ) : null}
+                        <label className="flex flex-col gap-0.5"><span className="label">Designation</span>
+                          <input className="input" list="ql-designations" value={pDesig} onChange={(e) => setPDesig(e.target.value)} placeholder="Owner, Manager, HR…" autoComplete="off" /></label>
+                        <datalist id="ql-designations">{DESIGNATIONS.map((d) => <option key={d} value={d} />)}</datalist>
+                        <label className="flex flex-col gap-0.5"><span className="label">Number</span>
+                          <input className="input" type="tel" inputMode="tel" value={pPhone} onChange={(e) => setPPhone(e.target.value)} placeholder="03xx-xxxxxxx" autoComplete="off" /></label>
+                        <span className="text-[11px] text-muted">{person === "new" ? "Added to this business's people." : "Changes are saved to this person."}</span>
+                      </div>
+                    ) : null}
                     <label className="flex flex-col gap-0.5"><span className="label">Business started on</span>
                       <input className="input" type="date" value={started} max={today} onChange={(e) => setStarted(e.target.value)} /></label>
                   </div>

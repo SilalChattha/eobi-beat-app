@@ -88,6 +88,8 @@ export const leads = pgTable("leads", {
   category: text("category").notNull().default(""),
   contactPerson: text("contact_person").notNull().default(""),
   phones: text("phones").notNull().default(""),
+  /** the people at the business (lib/contacts); contactPerson / phones above are kept in step with it */
+  contacts: jsonb("contacts").$type<{ id: string; name: string; designation: string; phone: string }[]>().notNull().default([]),
   /** When the business started operating (as told by the owner); EOBI dues run from this date. */
   businessStarted: date("business_started"),
   insuredPersons: integer("insured_persons"),

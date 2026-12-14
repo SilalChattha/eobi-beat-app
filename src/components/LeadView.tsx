@@ -19,12 +19,15 @@ import { chain, nextLetter } from "@/lib/letters";
 import { addDays, daysBetween, dmy, niceDate, timeAgo } from "@/lib/dates";
 import type { FieldDef } from "@/db/schema";
 import { LeadPosition } from "./LeadPosition";
+import { LeadContacts } from "./LeadContacts";
+import { contactsOf, type Contact } from "@/lib/contacts";
 
 type Lead = {
   id: number; name: string; address: string; location: string; area: string; category: string; contactPerson: string; phones: string; businessStarted: string | null;
   insuredPersons: number | null; eobiNo: string; status: string; nextFollowUp: string | null; followUpNote: string; extra: Record<string, string>;
   starred: boolean; resolvedAt: string | null; resolvedBy: string | null;
   lat?: number | null; lng?: number | null; geo?: string;
+  contacts?: Contact[];
 };
 type Act = { id: number; kind: string; outcome: string; note: string; categories: string[]; userId: number | null; userName: string; userColor: string; at: string };
 type Chg = { id: number; field: string; oldValue: string | null; newValue: string | null; userId: number | null; userName: string; userColor: string; at: string };
@@ -158,8 +161,6 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
 
   const fields: { key: string; label: string; value: string; type?: string }[] = [
     { key: "status", label: "Status", value: lead.status },
-    { key: "contactPerson", label: "Contact person", value: lead.contactPerson },
-    { key: "phones", label: "Phone", value: lead.phones, type: "tel" },
     { key: "businessStarted", label: "Business started", value: lead.businessStarted ?? "", type: "date" },
     { key: "insuredPersons", label: "IPs (insured persons)", value: lead.insuredPersons?.toString() ?? "", type: "number" },
     { key: "eobiNo", label: "EOBI reg. no.", value: lead.eobiNo },
@@ -210,7 +211,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
             {lead.phones ? (
               <a href={`tel:${firstPhone(lead.phones)}`} onClick={call} className={`${ACTION} border border-edge bg-white`}><Icon name="phone" size={18} className="text-brand" /><span className="max-w-full truncate">Call</span></a>
             ) : (
-              <button onClick={() => { setOpenField("phones"); setTimeout(() => document.getElementById("field-phones")?.scrollIntoView({ block: "center", behavior: "smooth" }), 50); }} className={`${ACTION} border border-dashed border-edge bg-white text-muted`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Add phone</span></button>
+              <button onClick={() => document.getElementById("people")?.scrollIntoView({ block: "center", behavior: "smooth" })} className={`${ACTION} border border-dashed border-edge bg-white text-muted`}><Icon name="phone" size={18} /><span className="max-w-full truncate">Add phone</span></button>
             )}
             <a href={lead.phones ? `https://wa.me/${waNumber(lead.phones)}` : undefined} target="_blank" rel="noreferrer" aria-disabled={!lead.phones} className={`${ACTION} border border-edge bg-white ${lead.phones ? "text-ink" : "pointer-events-none text-muted opacity-60"}`}><Icon name="whatsapp" size={18} className="text-brand" /><span className="max-w-full truncate">WhatsApp</span></a>
             <a href={lead.lat != null ? `https://www.google.com/maps/search/?api=1&query=${lead.lat},${lead.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lead.name} ${lead.address || lead.location} Lahore`)}`} target="_blank" rel="noreferrer" className={`${ACTION} border border-edge bg-white`}><Icon name="pin" size={18} className="text-brand" /><span className="max-w-full truncate">Map</span></a>
@@ -337,6 +338,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
         ) : null}
 
         {/* details: tap a value to change it; it saves by itself */}
+        <LeadContacts leadId={lead.id} contacts={contactsOf(lead)} onSaved={() => { if (!local) router.refresh(); }} />
         <div className="flex items-baseline justify-between pt-1">
           <h2 className="font-display text-[16px] font-semibold">Details</h2>
           <span className="text-[12px] text-muted">Tap any detail to change it</span>
@@ -419,7 +421,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
         pdfQuery={(() => { const n = issued.find((x) => x.id === sending); return n ? pdfQ(n) : ""; })()}
         printWith={(() => { const n = issued.find((x) => x.id === sending); return n && lacks(n) ? <ReprintOptions d={reprint} o={ropts} set={setRopts} collapsible /> : null; })()}
         onClose={() => { setSending(null); router.refresh(); }} /> : null}
-      {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons, contactPerson: lead.contactPerson, phones: lead.phones, businessStarted: lead.businessStarted, geo: lead.geo ?? "" }} today={today} initialKind={logOpen.kind} nearby={nearby} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
+      {logOpen ? <QuickLog lead={{ id: lead.id, name: lead.name, status: lead.status, ips: lead.insuredPersons, contactPerson: lead.contactPerson, phones: lead.phones, businessStarted: lead.businessStarted, geo: lead.geo ?? "", contacts: contactsOf(lead) }} today={today} initialKind={logOpen.kind} nearby={nearby} onClose={() => { setLogOpen(null); router.refresh(); }} /> : null}
     </div>
   );
 }
@@ -440,7 +442,7 @@ type Unseen = { userName: string; userColor: string; at: string; oldValue: strin
  * (a status, date or choice saves as soon as it's picked). Escape puts it back.
  */
 /** How a change to each detail reads in the sync list ("Contact person changed"). */
-const FIELD_WORD: Record<string, string> = { status: "Status", contactPerson: "Contact person", phones: "Phone", businessStarted: "Business started", nextFollowUp: "Follow-up", followUpNote: "Follow-up note", insuredPersons: "IPs", eobiNo: "EOBI no.", address: "Address", location: "Building", area: "Area", name: "Name" };
+const FIELD_WORD: Record<string, string> = { contacts: "People", status: "Status", contactPerson: "Contact person", phones: "Phone", businessStarted: "Business started", nextFollowUp: "Follow-up", followUpNote: "Follow-up note", insuredPersons: "IPs", eobiNo: "EOBI no.", address: "Address", location: "Building", area: "Area", name: "Name" };
 
 function InlineField({ field: f, leadId, unseen: u, display, open, onOpen, onClose, onSaved }: {
   field: DetailField; leadId: number; unseen?: Unseen; display: (key: string, v: string | null) => string;

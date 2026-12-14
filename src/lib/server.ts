@@ -4,12 +4,13 @@ import { db, schema } from "@/db";
 import type { Me } from "./session";
 import { canSeeBeat } from "./session";
 import { todayPK } from "./dates";
+import { cleanContacts, contactsOf, describeContacts, numbersIn, personLabel, summaryOf, withPerson, type Contact } from "./contacts";
 
 const { leads, changes, activities, leadViews, presence, mentions, users, beatMembers, notices, campaigns } = schema;
 
 export const EDITABLE = ["name", "address", "location", "area", "category", "contactPerson", "phones", "businessStarted", "insuredPersons", "eobiNo", "status", "nextFollowUp", "followUpNote"] as const;
 export type Editable = (typeof EDITABLE)[number];
-export type LeadPatch = Partial<Record<Editable, string | number | null>> & { extra?: Record<string, string> };
+export type LeadPatch = Partial<Record<Editable, string | number | null>> & { extra?: Record<string, string>; contacts?: Contact[] };
 
 export async function loadLeadFor(me: Me, leadId: number) {
   const [lead] = await db.select().from(leads).where(eq(leads.id, leadId));
@@ -33,6 +34,24 @@ export async function applyPatch(me: Me, leadId: number, patch: LeadPatch) {
     set[k] = v;
     rows.push({ leadId, userId: me.id, field: k, oldValue: norm(lead[k]) || null, newValue: norm(v) || null });
   }
+  // the people at the business: the list, with contact person / phone kept in step
+  if (patch.contacts) {
+    const next = cleanContacts(patch.contacts);
+    const before = contactsOf(lead);
+    if (JSON.stringify(next) !== JSON.stringify(before)) {
+      const s = summaryOf(next);
+      set.contacts = next; set.contactPerson = s.contactPerson; set.phones = s.phones;
+      rows.push({ leadId, userId: me.id, field: "contacts", oldValue: describeContacts(before) || null, newValue: describeContacts(next) || null });
+    }
+  } else if (lead.contacts?.length && ("contactPerson" in set || "phones" in set)) {
+    // the contact person or phone edited directly: that's the main contact
+    const [main, ...rest] = lead.contacts;
+    const others = new Set(rest.flatMap((c) => numbersIn(c.phone).map((n) => n.replace(/\D/g, "").slice(-10))));
+    const mainPhone = "phones" in set ? numbersIn(String(set.phones ?? "")).filter((n) => !others.has(n.replace(/\D/g, "").slice(-10))).join(", ") : main.phone;
+    const next = [{ ...main, name: "contactPerson" in set ? String(set.contactPerson ?? "") : main.name, phone: mainPhone }, ...rest];
+    set.contacts = next;
+    Object.assign(set, summaryOf(next));
+  }
   if (patch.extra) {
     const merged = { ...lead.extra };
     for (const [k, v] of Object.entries(patch.extra)) {
@@ -53,17 +72,22 @@ export type LogInput = {
   followUp?: string | null; status?: string | null; clientId?: string; at?: string;
   /** contact details edited while logging, saved on the business if given */
   contactPerson?: string; phones?: string; businessStarted?: string | null;
+  /** the person met or spoken to: added to the business's people (or updated, if already there) */
+  contact?: { name: string; designation?: string; phone?: string } | null;
   /** where the officer was when logging an in-person visit: pins the business (and its building) for Near me */
   pos?: { lat: number; lng: number; acc: number } | null;
 };
 
 export async function logActivity(me: Me, input: LogInput) {
   const lead = await loadLeadFor(me, input.leadId);
+  const met = input.contact?.name?.trim() ? { name: input.contact.name.trim().slice(0, 120), designation: (input.contact.designation ?? "").trim().slice(0, 60), phone: (input.contact.phone ?? "").trim().slice(0, 80) } : null;
   const inserted = await db.insert(activities).values({
-    leadId: lead.id, userId: me.id, kind: input.kind, note: input.note ?? "",
+    leadId: lead.id, userId: me.id, kind: input.kind,
+    // who was met shows with the visit everywhere ("Met Ali Raza (Owner). …")
+    note: met ? `Met ${personLabel(met)}.${input.note ? ` ${input.note}` : ""}` : input.note ?? "",
     // categories are kept as a list (meta) and as readable text (outcome) for exports and older screens
     outcome: input.categories?.length ? input.categories.join(" · ") : input.outcome ?? "",
-    meta: input.categories?.length ? { categories: input.categories.slice(0, 20).map((c) => String(c).slice(0, 60)) } : {},
+    meta: { ...(input.categories?.length ? { categories: input.categories.slice(0, 20).map((c) => String(c).slice(0, 60)) } : {}), ...(met ? { met } : {}) },
     clientId: input.clientId ?? null, createdAt: input.at ? new Date(input.at) : new Date(),
   }).onConflictDoNothing().returning({ id: activities.id });
   if (!inserted.length) return { duplicate: true };
@@ -75,6 +99,11 @@ export async function logActivity(me: Me, input: LogInput) {
   if (cp && cp !== lead.contactPerson) patch.contactPerson = cp;
   if (input.phones !== undefined && input.phones.trim().slice(0, 120) !== lead.phones) patch.phones = input.phones.trim().slice(0, 120);
   if (input.businessStarted !== undefined && (input.businessStarted === null || /^\d{4}-\d{2}-\d{2}$/.test(input.businessStarted))) patch.businessStarted = input.businessStarted;
+  // the person met joins the business's people (or their designation / number is updated)
+  if (met) {
+    const next = withPerson(contactsOf(lead), met);
+    if (JSON.stringify(next) !== JSON.stringify(contactsOf(lead))) { patch.contacts = next; delete patch.contactPerson; delete patch.phones; }
+  }
   if (Object.keys(patch).length) await applyPatch(me, lead.id, patch);
   await db.update(leads).set({ updatedAt: new Date(), updatedBy: me.id }).where(eq(leads.id, lead.id));
   // standing at the business: its position, unless it already has one set on site or by hand
