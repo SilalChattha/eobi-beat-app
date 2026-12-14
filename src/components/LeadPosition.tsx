@@ -1,9 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "./Icon";
 import { MapPicker, parseLocation } from "./MapPicker";
-import { clearPositionAction, setPositionAction } from "@/app/near/actions";
+import { clearPositionAction, linkPositionAction, setPositionAction } from "@/app/near/actions";
 
 const SAID: Record<string, string> = {
   site: "Pinned on site",
@@ -22,6 +22,23 @@ export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number
   const [paste, setPaste] = useState("");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  const [reading, setReading] = useState<"" | "busy" | "ok" | "bad">("");
+  const seq = useRef(0);
+
+  // coordinates in the text are read straight away; a share link (maps.app.goo.gl/…) is followed on the server
+  const onPaste = async (text: string) => {
+    setPaste(text);
+    const t = text.trim();
+    const c = parseLocation(t);
+    if (c) { setSpot(c); setReading("ok"); return; }
+    if (!/^https?:\/\//i.test(t)) { setReading(""); return; }
+    const n = ++seq.current;
+    setReading("busy");
+    const r = await linkPositionAction(t);
+    if (n !== seq.current) return;
+    if (r.lat != null && r.lng != null) { setSpot([r.lat, r.lng]); setReading("ok"); setMsg(""); }
+    else { setReading("bad"); setMsg(r.error ?? "Couldn't read that link."); }
+  };
 
   const save = async (p: { lat: number; lng: number }, source: "site" | "map") => {
     const r = await setPositionAction(lead.id, p, source);
@@ -62,7 +79,9 @@ export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number
       {local ? <span className="text-[12px] text-muted">Changing it needs a connection.</span> : mode === "map" ? (
         <div className="flex flex-col gap-2">
           <MapPicker center={spot} radius={12} onChange={setSpot} />
-          <input className="input text-[14px]" value={paste} onChange={(e) => { setPaste(e.target.value); const c = parseLocation(e.target.value); if (c) setSpot(c); }} placeholder="…or paste a Google Maps link / coordinates" />
+          <input className="input text-[14px]" value={paste} onChange={(e) => onPaste(e.target.value)} placeholder="…or paste a Google Maps link / coordinates" aria-label="Map link or coordinates" />
+          {reading === "busy" ? <span className="text-[12px] text-muted">Reading the link…</span>
+            : reading === "ok" && paste ? <span className="text-[12px] font-semibold text-brand">Found it — the pin is on the map. Check it, then save.</span> : null}
           <div className="flex gap-2">
             <button onClick={() => setMode(null)} className="btn btn-ghost min-h-11 flex-1">Cancel</button>
             <button disabled={!spot || !!busy} onClick={() => { setBusy("map"); save({ lat: spot![0], lng: spot![1] }, "map"); }} className="btn btn-primary min-h-11 flex-1">{busy === "map" ? "Saving…" : "Save this spot"}</button>

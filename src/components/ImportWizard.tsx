@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import { STATUSES } from "@/lib/constants";
 import { findDuplicates, importCampaign, type ImportRow } from "@/app/import/actions";
 import type { FieldDef } from "@/db/schema";
+import { gridOf, withLinks } from "@/lib/sheet";
 
 type Grid = { headers: string[]; rows: string[][]; sections: string[] };
 
@@ -66,15 +67,6 @@ function areaFromAddress(a: string): string {
   return /^\W*\d/.test(last) && parts.length > 1 ? parts[parts.length - 2] : last;
 }
 
-function gridFromRows(raw: string[][]): Grid {
-  const rows = raw.map((r) => r.map((c) => (c ?? "").toString().trim()));
-  const hi = rows.findIndex((r) => r.filter(Boolean).length >= 2);
-  if (hi < 0) return { headers: [], rows: [], sections: [] };
-  const headers = rows[hi];
-  const body = rows.slice(hi + 1).filter((r) => r.some(Boolean));
-  return { headers, rows: body, sections: body.map(() => "") };
-}
-
 /** Pasted tables (e.g. copied from a doc): lines without tabs are section headings → building. */
 function gridFromPaste(text: string): Grid {
   const lines = text.split(/\r?\n/);
@@ -131,7 +123,7 @@ export function ImportWizard({ beats }: { beats: { id: number; name: string }[] 
     setBook(wb);
     const first = wb.SheetNames[0];
     setSheet(first);
-    loadGrid(gridFromRows(XLSX.utils.sheet_to_json<string[]>(wb.Sheets[first], { header: 1, raw: false, defval: "" })), f.name);
+    loadGrid(withLinks(gridOf(wb.Sheets[first])), f.name); // keeps map links behind cells like "open"
   };
 
   const statusCol = targets.indexOf("status");
@@ -231,7 +223,7 @@ export function ImportWizard({ beats }: { beats: { id: number; name: string }[] 
             </div>
             {book && book.SheetNames.length > 1 ? (
               <label className="flex flex-col gap-1"><span className="label">Sheet</span>
-                <select className="input" value={sheet} onChange={(e) => { setSheet(e.target.value); loadGrid(gridFromRows(XLSX.utils.sheet_to_json<string[]>(book.Sheets[e.target.value], { header: 1, raw: false, defval: "" })), fileName); }}>
+                <select className="input" value={sheet} onChange={(e) => { setSheet(e.target.value); loadGrid(withLinks(gridOf(book.Sheets[e.target.value])), fileName); }}>
                   {book.SheetNames.map((s) => <option key={s}>{s}</option>)}
                 </select>
               </label>

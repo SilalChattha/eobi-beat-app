@@ -26,3 +26,23 @@ export async function clearPositionAction(leadId: number): Promise<{ error?: str
   try { await clearLeadPosition(me, leadId); revalidatePath(`/leads/${leadId}`); revalidatePath("/near"); return {}; }
   catch (e) { return { error: (e as Error).message }; }
 }
+
+export async function sheetLinksAction(campaignId: number, header: string, items: import("@/lib/geo").SheetLink[], save: boolean) {
+  const me = await requireMe();
+  try {
+    const { addSheetLinks } = await import("@/lib/geo");
+    const r = await addSheetLinks(me, campaignId, header, items, save);
+    if (save) revalidatePath("/near");
+    return r;
+  } catch (e) { return { error: (e as Error).message }; }
+}
+
+/** A position from a pasted map link, short ones (maps.app.goo.gl/…) included. */
+export async function linkPositionAction(link: string): Promise<{ lat?: number; lng?: number; error?: string }> {
+  await requireMe();
+  try {
+    const { positionFromLink } = await import("@/lib/links");
+    const p = await positionFromLink(link);
+    return p ?? { error: "Couldn't find a position in that link. Open it in Google Maps, tap Share, and copy the link again — or drop the pin on the map." };
+  } catch { return { error: "Couldn't open that link just now. Try again, or drop the pin on the map." }; }
+}

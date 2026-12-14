@@ -13,6 +13,7 @@ import type { Me } from "./session";
 import { loadLeadFor } from "./server";
 import { buildingNamer, buildingOf, placeKey, plotOf, vicinityOf } from "./places";
 import { cityCentre, codeIn, parseLocation } from "./olc";
+import { isShortLink, positionFromLink } from "./links";
 
 const { leads, places, beats, offices } = schema;
 
@@ -113,6 +114,13 @@ const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(
 const fake = () => process.env.GEOCODER === "fake";
 type Row = { id: number; beatId: number; name: string; location: string; address: string; area: string; extra: Record<string, string> };
 type Pt = { lat: number; lng: number };
+
+/** A short map link in a sheet column (followed later, it needs a network request). */
+function shortLinkOf(extra: Record<string, string> | null) {
+  for (const v of Object.values(extra ?? {})) { const t = String(v ?? "").trim(); if (isShortLink(t)) return t; }
+  return "";
+}
+const linkKey = (link: string) => `l:${link.replace(/^https?:\/\//i, "").replace(/[?#].*$/, "").slice(0, 180)}`;
 
 /** A position written into the business itself: coordinates / a Google Maps link in a sheet column, or a map code. */
 function ownPosition(r: Row, ref: Pt): { p: Pt; geo: "code" | "sheet" } | null {
@@ -286,6 +294,33 @@ export async function placeSome(me: Me, max = 8) {
   for (const o of offs) done.building += await fillNeighbours(o);
 
   try {
+    // short map links in the sheet (maps.app.goo.gl/…): followed to Google Maps for their position, a batch a call
+    const known0 = new Set((await db.select({ key: places.key }).from(places).where(inArray(places.officeId, offs.length ? offs : [0]))).map((p) => p.key));
+    // also businesses only placed approximately (by their building): a link is the business itself
+    const weak = (await db.select({ id: leads.id, beatId: leads.beatId, name: leads.name, location: leads.location, address: leads.address, area: leads.area, extra: leads.extra })
+      .from(leads).where(and(inArray(leads.beatId, me.beatIds), sql`${leads.geo} in ('building', 'lookup')`, sql`${leads.extra}::text ~* '(maps\.app\.goo\.gl|goo\.gl/maps|g\.co/kgs)'`))) as Row[];
+    for (const w of weak) if (!officeOf.has(w.beatId)) officeOf.set(w.beatId, await officeOfBeat(w.beatId));
+    for (const o of new Set(officeOf.values())) if (!refs.has(o)) { const c = await cityOf(o); cities.set(o, c); refs.set(o, cityCentre(c)); }
+    const shorts = [...rows.filter((r) => !own.some((o) => o.id === r.id)), ...weak].map((r) => ({ r, link: shortLinkOf(r.extra) })).filter((x) => x.link && !known0.has(linkKey(x.link)));
+    if (shorts.length) {
+      const batch = shorts.slice(0, 30);
+      const got: { id: number; lat: number; lng: number; geo: string }[] = [];
+      for (let i = 0; i < batch.length; i += 6) {
+        await Promise.all(batch.slice(i, i + 6).map(async ({ r, link }) => {
+          const o = officeOf.get(r.beatId)!;
+          let p = await positionFromLink(link).catch(() => null);
+          if (p && km(p, refs.get(o)!) > 80) p = null;
+          await db.insert(places).values({ officeId: o, key: linkKey(link), name: link.slice(0, 200), query: "link", lat: p?.lat ?? null, lng: p?.lng ?? null, source: p ? "sheet" : "none" }).onConflictDoNothing();
+          if (p) got.push({ id: r.id, ...p, geo: "sheet" });
+        }));
+      }
+      done.sheet += await writeMany(got);
+      for (const o of offs) done.building += await fillNeighbours(o);
+      done.left = shorts.length - batch.length;
+      done.looked += batch.length;
+      if (shorts.length > batch.length || got.length) return { ...done, left: Math.max(1, done.left) };
+    }
+
     // 2. lookups, a batch at a time
     const placedNow = new Set(own.map((o) => o.id));
     const after = await db.select({ id: leads.id }).from(leads).where(and(inArray(leads.beatId, me.beatIds), sql`${leads.lat} is null`));
@@ -349,7 +384,85 @@ export async function nearData(me: Me) {
   const ref = cityCentre(await cityOf(offs[0]));
   const instant = new Set(unplaced.filter((r) => ownPosition(r as Row, ref)).map((r) => r.id));
   let left = instant.size;
+  const shortLeft = new Set(rows.filter((r) => (r.lat === null || r.geo === "building" || r.geo === "lookup") && !instant.has(r.id) && shortLinkOf(r.extra as Record<string, string>) && !tried.has(linkKey(shortLinkOf(r.extra as Record<string, string>)))).map((r) => r.id));
+  left += shortLeft.size;
   const { key } = namesFor((await Promise.all(offs.map(officeRows))).flat());
-  left += unplaced.filter((r) => { const k = key(r); return !instant.has(r.id) && k && !tried.has(k); }).length;
+  left += unplaced.filter((r) => { const k = key(r); return !instant.has(r.id) && !shortLeft.has(r.id) && k && !tried.has(k); }).length;
   return { leads: rows.map(({ extra: _e, beatId: _b, ...r }) => r), left, lists, report: unplaced.length ? await unplacedReport(me) : { buildings: [], plain: 0 } };
+}
+
+// ---------------------------------------------------------------- map links from the original sheet
+
+export type SheetLink = { i: number; link: string; name: string; text: string };
+
+/** A business name as words that identify it: case, punctuation and endings like "(Pvt) Ltd" ignored. */
+const nameWords = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/)
+  .filter((w) => w && !/^(pvt|private|ltd|limited|llc|co|company|the|and|smc|inc|corp|corporation|enterprises?|m s|ms)$/.test(w));
+/** How surely two names are the same business: shared words over the shorter name's words (1 = same). */
+function sameName(a: string | string[], b: string | string[]) {
+  const A = typeof a === "string" ? nameWords(a) : a, B = typeof b === "string" ? nameWords(b) : b;
+  if (!A.length || !B.length) return 0;
+  const S = new Set(B);
+  const shared = A.filter((w) => S.has(w)).length;
+  const short = Math.min(A.length, B.length);
+  // a one-word name must match exactly, not just be inside a longer one
+  if (short === 1 && A.join(" ") !== B.join(" ") && Math.max(A.length, B.length) > 2) return 0;
+  return shared / short;
+}
+
+/**
+ * Map links read from a list's original sheet (the links behind "open" cells, which the import didn't keep),
+ * matched to the businesses already in the app: the same row if its name still matches, else a nearby row
+ * (rows added or removed since), else the best name match in the list (nearest row if names repeat).
+ * Only the link and its position are written; everything edited since the import stays as it is. A business
+ * already pinned on site or by hand keeps its pin. `save: false` only counts, so the officer sees it first.
+ */
+export async function addSheetLinks(me: Me, campaignId: number, header: string, items: SheetLink[], save: boolean) {
+  const [c] = await db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
+  if (!c || !me.beatIds.includes(c.beatId)) throw new Error("That list isn't on your beats.");
+  const rows = await db.select({ id: leads.id, rowIndex: leads.rowIndex, name: leads.name, geo: leads.geo })
+    .from(leads).where(eq(leads.campaignId, campaignId));
+  const byRow = new Map(rows.map((r) => [r.rowIndex, r]));
+  const fieldKey = c.fieldDefs.find((f) => f.label.trim().toLowerCase() === header.trim().toLowerCase())?.key ?? "map_link";
+
+  const out = { rows: items.length, matched: 0, positioned: 0, shortLinks: 0, pinnedAlready: 0, unmatched: 0 };
+  const writes: { id: number; link: string; lat: number | null; lng: number | null }[] = [];
+  const seen = new Set<number>();
+  const words_ = new Map(rows.map((r) => [r.id, nameWords(r.name)]));
+  let itw: string[] = [];
+  const score = (r: (typeof rows)[number]) => sameName(words_.get(r.id)!, itw);
+  const good = (r: (typeof rows)[number] | undefined) => !!r && !seen.has(r.id) && score(r) >= 0.8;
+  for (const it of items) {
+    if (!it.link) continue;
+    itw = nameWords(it.name || it.text);
+    let lead = [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5].map((d) => byRow.get(it.i + d)).find((r) => good(r));
+    if (!lead) {
+      const cands = rows.filter((r) => good(r));
+      cands.sort((x, y) => score(y) - score(x) || Math.abs(x.rowIndex - it.i) - Math.abs(y.rowIndex - it.i));
+      lead = cands[0];
+    }
+    if (!lead) { out.unmatched++; continue; }
+    seen.add(lead.id);
+    out.matched++;
+    const p = parseLocation(it.link);
+    if (lead.geo === "site" || lead.geo === "map") out.pinnedAlready++;
+    else if (p) out.positioned++;
+    else if (isShortLink(it.link)) out.shortLinks++;
+    writes.push({ id: lead.id, link: it.link, lat: p && lead.geo !== "site" && lead.geo !== "map" ? p[0] : null, lng: p && lead.geo !== "site" && lead.geo !== "map" ? p[1] : null });
+  }
+  if (save && writes.length) {
+    for (let i = 0; i < writes.length; i += 300) {
+      const part = writes.slice(i, i + 300);
+      await db.execute(sql`update leads set
+          extra = leads.extra || jsonb_build_object(${fieldKey}::text, v.link),
+          lat = coalesce(v.lat, leads.lat), lng = coalesce(v.lng, leads.lng),
+          geo = case when v.lat is not null then 'sheet' else leads.geo end,
+          geo_at = case when v.lat is not null then now() else leads.geo_at end,
+          updated_at = now()
+        from (values ${sql.join(part.map((w) => sql`(${w.id}::int, ${w.link}::text, ${w.lat}::float8, ${w.lng}::float8)`), sql`, `)}) as v(id, link, lat, lng)
+        where leads.id = v.id`);
+    }
+    await fillNeighbours(await officeOfBeat(c.beatId));
+  }
+  return out;
 }

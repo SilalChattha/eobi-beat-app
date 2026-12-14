@@ -8,6 +8,7 @@ import { statusOf } from "@/lib/constants";
 import { parseUnit, placeKey, placeList } from "@/lib/places";
 import { todayPK } from "@/lib/dates";
 import { placeSomeAction, type PlaceResult } from "@/app/near/actions";
+import { SheetLinks } from "./SheetLinks";
 
 export type NearLead = {
   id: number; name: string; address: string; location: string; area: string; status: string;
@@ -339,6 +340,7 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
         )}
 
         {!top ? placeCard : null}
+        {!local && data && !run?.going ? <SheetLinks lists={lists} current={list} onDone={() => { void place(); }} /> : null}
       </div>
     </div>
   );
