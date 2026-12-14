@@ -27,7 +27,7 @@ export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number
     const r = await setPositionAction(lead.id, p, source);
     setBusy("");
     if (r.error) { setMsg(r.error); return; }
-    setMsg(r.shared ? `Saved. ${r.shared} other business${r.shared === 1 ? "" : "es"} in the same building ${r.shared === 1 ? "was" : "were"} placed too.` : "Saved.");
+    setMsg(r.shared ? `Saved. ${r.shared} other business${r.shared === 1 ? "" : "es"} at the same building, plot or address ${r.shared === 1 ? "was" : "were"} placed too.` : "Saved.");
     setMode(null); router.refresh();
   };
   const here = () => {

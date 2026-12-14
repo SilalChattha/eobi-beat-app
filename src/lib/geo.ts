@@ -11,7 +11,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Me } from "./session";
 import { loadLeadFor } from "./server";
-import { buildingNamer, buildingOf, placeKey, vicinityOf } from "./places";
+import { buildingNamer, buildingOf, placeKey, plotOf, vicinityOf } from "./places";
 import { cityCentre, codeIn, parseLocation } from "./olc";
 
 const { leads, places, beats, offices } = schema;
@@ -78,6 +78,8 @@ export async function setLeadPosition(me: Me, leadId: number, p: { lat: number; 
       .onConflictDoUpdate({ target: [places.officeId, places.key], set: { lat, lng, source, checkedAt: new Date() } });
     shared = await spreadBuilding(officeId, key, lat, lng, "building");
   }
+  // and businesses on the same plot or at the same address that aren't on the map yet
+  shared += await fillNeighbours(officeId);
   return { shared };
 }
 
@@ -183,25 +185,67 @@ async function writeMany(rows: { id: number; lat: number; lng: number; geo: stri
   return rows.length;
 }
 
-/** Businesses with no position take their building's, from any business in it that has one of its own. */
-async function fillBuildings(officeId: number) {
+/** The address without its office / shop / floor part: two businesses with the same rest are at the same place. */
+function siteOf(address: string) {
+  const rest = address.split(/[,;\n|]+/).map((x) => x.trim())
+    .filter((x) => x && !/\b(office|suite|shop|store|unit|room|flat|floor|flr|basement|mezzanine|ground|lahore|pakistan|punjab)\b|#|^\d+(st|nd|rd|th)?$|^[A-Z]?-?\d+[A-Z]?$/i.test(x));
+  const k = placeKey(rest.join(" "));
+  // too little left to be sure it's one place ("Gulberg III")
+  return rest.length >= 2 && k.length >= 12 ? k : "";
+}
+
+/**
+ * Triangulate from neighbours, no lookups: a business with no position takes one from a business that has its
+ * own position and is in the same building, or on the same plot in the same sector ("65-D1, Gulberg III"), or
+ * at the same address once the office/shop/floor is left out. Building first, as the most certain.
+ */
+async function fillNeighbours(officeId: number) {
   const rows = await officeRows(officeId);
   const { key } = namesFor(rows);
-  const rank = (g: string) => (OWN as readonly string[]).indexOf(g);
+  // most certain first: a business's own position, then one shared from its building, then a building found by name
+  const rank = (g: string) => { const i = (OWN as readonly string[]).indexOf(g); return i >= 0 ? i : g === "building" ? 10 : g === "lookup" ? 11 : -1; };
+  const plotKey = (r: { address: string; location: string; area: string }) => {
+    const p = plotOf(`${r.location}, ${r.address}`);
+    const v = vicinityOf(r.area, r.address, r.location);
+    return p && v && v !== "Area not known" ? `${p.plot}|${placeKey(v)}` : "";
+  };
+  const keys = (r: (typeof rows)[number]) => [key(r) && `b:${key(r)}`, plotKey(r) && `p:${plotKey(r)}`, siteOf(r.address) && `s:${siteOf(r.address)}`].filter(Boolean) as string[];
   const anchor = new Map<string, { lat: number; lng: number; r: number }>();
   for (const r of rows) {
-    const k = key(r), rk = rank(r.geo);
-    if (!k || rk < 0 || r.lat === null) continue;
-    const a = anchor.get(k);
-    if (!a || rk < a.r) anchor.set(k, { lat: r.lat, lng: r.lng!, r: rk });
+    const rk = rank(r.geo);
+    if (rk < 0 || r.lat === null) continue;
+    for (const k of keys(r)) { const a = anchor.get(k); if (!a || rk < a.r) anchor.set(k, { lat: r.lat, lng: r.lng!, r: rk }); }
   }
   const out: { id: number; lat: number; lng: number; geo: string }[] = [];
   for (const r of rows) {
     if (r.lat !== null) continue;
-    const a = anchor.get(key(r));
-    if (a) out.push({ id: r.id, lat: a.lat, lng: a.lng, geo: "building" });
+    const a = keys(r).map((k) => anchor.get(k)).find(Boolean);
+    if (a) out.push({ id: r.id, lat: a.lat, lng: a.lng, geo: a.r === 11 ? "lookup" : "building" });
   }
   return writeMany(out);
+}
+
+/**
+ * Why the rest are still off the map, so the officer knows where one pin does the most: named buildings the
+ * map doesn't know (biggest first, with a business to open and pin), and how many have only a street address.
+ */
+export async function unplacedReport(me: Me) {
+  if (!me.beatIds.length) return { buildings: [], plain: 0 };
+  const offs = [...new Set(await Promise.all([...new Set(me.beatIds)].map(officeOfBeat)))];
+  const rows = (await Promise.all(offs.map(officeRows))).flat();
+  const mine = new Set(me.beatIds);
+  const { name } = namesFor(rows);
+  const by = new Map<string, { name: string; n: number; first: number }>();
+  let plain = 0;
+  for (const r of rows) {
+    if (r.lat !== null || !mine.has(r.beatId)) continue;
+    const b = name(r);
+    if (!b) { plain++; continue; }
+    const e = by.get(b) ?? { name: b, n: 0, first: r.id };
+    e.n++;
+    by.set(b, e);
+  }
+  return { buildings: [...by.values()].sort((a, b) => b.n - a.n).slice(0, 30), plain };
 }
 
 /**
@@ -239,7 +283,7 @@ export async function placeSome(me: Me, max = 8) {
     }
   }
   await writeMany(own);
-  for (const o of offs) done.building += await fillBuildings(o);
+  for (const o of offs) done.building += await fillNeighbours(o);
 
   try {
     // 2. lookups, a batch at a time
@@ -279,6 +323,7 @@ export async function placeSome(me: Me, max = 8) {
       await db.insert(places).values({ officeId: v.officeId, key, name: v.name, query: v.vicinity, lat: pos?.lat ?? null, lng: pos?.lng ?? null, source: pos ? "lookup" : "none" }).onConflictDoNothing();
       if (pos) { done.found++; done.building += await spreadBuilding(v.officeId, key, pos.lat, pos.lng, "lookup"); }
     }
+    if (take.length) for (const o of offs) done.building += await fillNeighbours(o);
     return done;
   } catch (e) {
     // what was placed so far stays placed; say why the lookups stopped
@@ -289,11 +334,12 @@ export async function placeSome(me: Me, max = 8) {
 
 /** What Near me lists: every business on my beats, with its position if it has one. */
 export async function nearData(me: Me) {
-  if (!me.beatIds.length) return { leads: [], left: 0 };
+  if (!me.beatIds.length) return { leads: [], left: 0, lists: [], report: { buildings: [], plain: 0 } };
+  const lists = await db.select({ id: schema.campaigns.id, name: schema.campaigns.name }).from(schema.campaigns).where(inArray(schema.campaigns.beatId, me.beatIds));
   const rows = await db.select({
     id: leads.id, name: leads.name, address: leads.address, location: leads.location, area: leads.area,
     status: leads.status, starred: leads.starred, resolved: sql<boolean>`${leads.resolvedAt} is not null`,
-    lat: leads.lat, lng: leads.lng, geo: leads.geo, campaignId: leads.campaignId, beatId: leads.beatId, extra: leads.extra,
+    lat: leads.lat, lng: leads.lng, geo: leads.geo, campaignId: leads.campaignId, beatId: leads.beatId, extra: leads.extra, nextFollowUp: leads.nextFollowUp,
   }).from(leads).where(inArray(leads.beatId, me.beatIds));
   // how many a "place them" run could still try: not on the map, and not already looked up without luck
   const unplaced = rows.filter((r) => r.lat === null);
@@ -305,5 +351,5 @@ export async function nearData(me: Me) {
   let left = instant.size;
   const { key } = namesFor((await Promise.all(offs.map(officeRows))).flat());
   left += unplaced.filter((r) => { const k = key(r); return !instant.has(r.id) && k && !tried.has(k); }).length;
-  return { leads: rows.map(({ extra: _e, beatId: _b, ...r }) => r), left };
+  return { leads: rows.map(({ extra: _e, beatId: _b, ...r }) => r), left, lists, report: unplaced.length ? await unplacedReport(me) : { buildings: [], plain: 0 } };
 }
