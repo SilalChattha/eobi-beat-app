@@ -11,7 +11,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Me } from "./session";
 import { loadLeadFor } from "./server";
-import { buildingNamer, buildingOf, placeKey, plotOf, vicinityOf } from "./places";
+import { buildingNamer, buildingOf, NO_AREA, placeKey, plotOf, vicinityOf } from "./places";
 import { cityCentre, codeIn, parseLocation } from "./olc";
 import { isShortLink, positionFromLink } from "./links";
 
@@ -404,7 +404,7 @@ export async function nearData(me: Me) {
   left += shortLeft.size;
   const { key } = namesFor((await Promise.all(offs.map(officeRows))).flat());
   left += unplaced.filter((r) => { const k = key(r); return !instant.has(r.id) && !shortLeft.has(r.id) && k && !tried.has(k); }).length;
-  return { leads: rows.map(({ extra: _e, beatId: _b, ...r }) => r), left, lists, report: unplaced.length ? await unplacedReport(me) : { buildings: [], plain: 0 } };
+  return { leads: rows.map(({ extra: _e, beatId: _b, ...r }) => r), left, lists, report: unplaced.length ? await unplacedReport(me) : { buildings: [], plain: 0 }, locate: await locateState(me) };
 }
 
 // ---------------------------------------------------------------- map links from the original sheet
@@ -481,4 +481,82 @@ export async function addSheetLinks(me: Me, campaignId: number, header: string, 
     await fillNeighbours(await officeOfBeat(c.beatId));
   }
   return out;
+}
+
+// ---------------------------------------------------------------- buildings found by the office PC helper
+
+/**
+ * Buildings to look up on Google Maps through the Lead Finder helper (a browser on the office PC, searching
+ * the way a person does): every building with businesses still off the map, or only placed approximately,
+ * that the helper hasn't already searched for.
+ */
+async function buildingsToFind(me: Me) {
+  const offs = [...new Set(await Promise.all([...new Set(me.beatIds)].map(officeOfBeat)))];
+  const done = new Set((await db.select({ officeId: places.officeId, key: places.key }).from(places)
+    .where(and(inArray(places.officeId, offs), inArray(places.source, ["finder", "finder-none", "site", "map"])))).map((p) => `${p.officeId}|${p.key}`));
+  const out = new Map<string, { key: string; name: string; vicinity: string; city: string; office: number; n: number }>();
+  for (const o of offs) {
+    const rows = await officeRows(o);
+    const { name, key } = namesFor(rows);
+    const city = await cityOf(o);
+    for (const r of rows) {
+      if (!me.beatIds.includes(r.beatId) || (r.lat !== null && r.geo !== "lookup")) continue;
+      const k = key(r);
+      if (!k || done.has(`${o}|${k}`)) continue;
+      const e = out.get(`${o}|${k}`) ?? { key: k, name: name(r), vicinity: vicinityOf(r.area, r.address, r.location).replace(NO_AREA, ""), city, office: o, n: 0 };
+      e.n++;
+      out.set(`${o}|${k}`, e);
+    }
+  }
+  return [...out.values()].sort((a, b) => b.n - a.n);
+}
+
+/** Send the buildings to the helper as one search (or say the one already going). */
+export async function startLocate(me: Me) {
+  const jobs = schema.finderJobs;
+  const [going] = await db.select({ id: jobs.id }).from(jobs)
+    .where(and(eq(jobs.createdBy, me.id), sql`${jobs.params}->>'kind' = 'locate'`, inArray(jobs.status, ["queued", "running", "paused"]), eq(jobs.wanted, "run")));
+  if (going) return { id: going.id, count: 0, already: true };
+  const items = (await buildingsToFind(me)).slice(0, 1500).map(({ n: _n, ...i }) => i);
+  if (!items.length) return { id: 0, count: 0, already: false };
+  const c = await myCityCentre(me);
+  const [j] = await db.insert(jobs).values({
+    createdBy: me.id, label: `Find ${items.length} buildings on Google Maps`,
+    params: { kind: "locate", items, center: [c.lat, c.lng], radius: 25000, sectors: [], mode: "locate", cba: false, details: false },
+  }).returning({ id: jobs.id });
+  return { id: j.id, count: items.length, already: false };
+}
+
+export async function stopLocate(me: Me) {
+  const jobs = schema.finderJobs;
+  await db.update(jobs).set({ wanted: "stop", updatedAt: new Date() })
+    .where(and(eq(jobs.createdBy, me.id), sql`${jobs.params}->>'kind' = 'locate'`, inArray(jobs.status, ["queued", "running", "paused"])));
+  await db.update(jobs).set({ status: "stopped", message: "Stopped." })
+    .where(and(eq(jobs.createdBy, me.id), sql`${jobs.params}->>'kind' = 'locate'`, eq(jobs.status, "queued")));
+}
+
+/** What the helper found: the building gets that position, shared with its businesses and their neighbours. */
+export async function applyLocated(found: { key?: string; office?: number; coords?: [number, number] | null; found?: boolean }[]) {
+  const offices_ = new Set<number>();
+  for (const f of found) {
+    if (!f.key || !f.office) continue;
+    const lat = f.coords?.[0] ?? null, lng = f.coords?.[1] ?? null;
+    const ok = f.found && lat !== null && lng !== null;
+    await db.insert(places).values({ officeId: f.office, key: f.key, name: "", query: "helper", lat, lng, source: ok ? "finder" : "finder-none", checkedAt: new Date() })
+      .onConflictDoUpdate({ target: [places.officeId, places.key], set: ok ? { lat, lng, source: "finder", checkedAt: new Date() } : { checkedAt: new Date() } });
+    if (ok) { await spreadBuilding(f.office, f.key, lat, lng, "building"); offices_.add(f.office); }
+  }
+  for (const o of offices_) await fillNeighbours(o);
+}
+
+/** The latest building search I started, for Near me to show. */
+export async function locateState(me: Me) {
+  const jobs = schema.finderJobs;
+  const [j] = await db.select({ id: jobs.id, status: jobs.status, wanted: jobs.wanted, progress: jobs.progress, message: jobs.message, createdAt: jobs.createdAt })
+    .from(jobs).where(and(eq(jobs.createdBy, me.id), sql`${jobs.params}->>'kind' = 'locate'`)).orderBy(sql`${jobs.id} desc`).limit(1);
+  const { helperStatus, canLocateVersion } = await import("./helper");
+  const h = await helperStatus();
+  const updated = h.online.some((x) => canLocateVersion(x.version));
+  return { job: j ? { id: j.id, status: j.status, wanted: j.wanted, done: j.progress?.done ?? 0, total: j.progress?.total ?? 0, note: j.progress?.note ?? "", message: j.message } : null,
+    helperOnline: h.onlineCount > 0, helperNeedsUpdate: h.onlineCount > 0 && !updated, toFind: (await buildingsToFind(me)).length };
 }

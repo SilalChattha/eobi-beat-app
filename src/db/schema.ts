@@ -240,7 +240,9 @@ export const finderJobs = pgTable("finder_jobs", {
   id: serial("id").primaryKey(),
   createdBy: integer("created_by").notNull().references(() => users.id),
   label: text("label").notNull(),
-  params: jsonb("params").$type<{ center: [number, number]; radius: number; sectors: string[]; mode: string; cba: boolean; details: boolean }>().notNull(),
+  params: jsonb("params").$type<{ center: [number, number]; radius: number; sectors: string[]; mode: string; cba: boolean; details: boolean;
+    /** "locate": find buildings on Google Maps by name, for Near me (items = the buildings) */
+    kind?: "locate"; items?: { key: string; name: string; vicinity: string; city: string; office: number }[] }>().notNull(),
   // queued -> running -> done; paused / stopped / error. `wanted` is what the officer asked for: run | pause | stop
   status: text("status").notNull().default("queued"),
   wanted: text("wanted").notNull().default("run"),

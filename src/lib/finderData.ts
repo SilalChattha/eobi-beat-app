@@ -1,11 +1,11 @@
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { isOnline } from "./helper";
 import type { JobView } from "./finder";
 
 export async function jobViews(where: ReturnType<typeof eq> | undefined, limit = 50): Promise<JobView[]> {
   const { finderJobs: jobs, finderResults: res, helpers } = schema;
-  const rows = await db.select().from(jobs).where(where).orderBy(desc(jobs.createdAt)).limit(limit);
+  const rows = await db.select().from(jobs).where(and(where, sql`coalesce(${jobs.params}->>'kind', '') <> 'locate'`)).orderBy(desc(jobs.createdAt)).limit(limit);
   if (!rows.length) return [];
   const counts = await db.select({
     jobId: res.jobId, found: sql<number>`count(*) filter (where ${res.rejected} = '')::int`,

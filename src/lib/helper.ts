@@ -38,6 +38,9 @@ export async function authHelper(req: Request, seen: { cbaReachable?: boolean; b
   return h;
 }
 
+/** Helper versions that know building searches ("1.1" and later). */
+export const canLocateVersion = (v?: string | null) => { const [a, b] = String(v ?? "0").split(".").map(Number); return a > 1 || (a === 1 && (b ?? 0) >= 1); };
+
 export const isOnline = (h: { lastSeenAt: Date | null; revokedAt?: Date | null }) =>
   !h.revokedAt && !!h.lastSeenAt && Date.now() - new Date(h.lastSeenAt).getTime() < ONLINE_MS;
 
@@ -62,7 +65,10 @@ export async function nextWork(helperId: number, cbaReachable: boolean, checksOn
   }
   if (checksOnly) return { type: "idle" as const };
   const stale = new Date(Date.now() - ONLINE_MS * 2);
-  const [j] = await db.select().from(jobs).where(and(eq(jobs.wanted, "run"), or(
+  // building searches (Near me) need helper 1.1+; an older one would run them as an empty Lead Finder search
+  const [me] = await db.select({ version: helpers.version }).from(helpers).where(eq(helpers.id, helperId));
+  const canLocate = canLocateVersion(me?.version);
+  const [j] = await db.select().from(jobs).where(and(eq(jobs.wanted, "run"), canLocate ? sql`true` : sql`coalesce(${jobs.params}->>'kind', '') <> 'locate'`, or(
     eq(jobs.status, "queued"),
     and(eq(jobs.status, "running"), or(eq(jobs.helperId, helperId), isNull(jobs.heartbeatAt), lt(jobs.heartbeatAt, stale))),
     cbaReachable ? and(eq(jobs.status, "done"), eq(jobs.cbaPending, true)) : sql`false`,
@@ -99,6 +105,10 @@ export async function reportJob(helperId: number, jobId: number, r: {
       await db.insert(results).values({ jobId, placeId: String(place_id), ...row })
         .onConflictDoUpdate({ target: [results.jobId, results.placeId], set: row });
     }
+  }
+  if (j.params.kind === "locate" && r.places?.length) {
+    const { applyLocated } = await import("./geo");
+    await applyLocated(r.places as { key?: string; office?: number; coords?: [number, number] | null; found?: boolean }[]);
   }
   const log = r.log?.length ? [...(j.log ?? []), ...r.log.map((l) => String(l).slice(0, 300))].slice(-300) : j.log;
   const finished = r.status && ["done", "paused", "stopped", "error"].includes(r.status);

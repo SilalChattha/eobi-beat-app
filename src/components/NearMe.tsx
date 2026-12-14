@@ -7,7 +7,7 @@ import { loadLeaflet } from "./MapPicker";
 import { statusOf } from "@/lib/constants";
 import { parseUnit, placeKey, placeList } from "@/lib/places";
 import { todayPK } from "@/lib/dates";
-import { placeSomeAction, type PlaceResult } from "@/app/near/actions";
+import { placeSomeAction, startLocateAction, stopLocateAction, type PlaceResult } from "@/app/near/actions";
 import { SheetLinks } from "./SheetLinks";
 
 export type NearLead = {
@@ -20,6 +20,8 @@ export type NearData = {
   lists?: { id: number; name: string }[];
   /** what's still off the map: named buildings the map doesn't know (biggest first), and plain street addresses */
   report?: { buildings: { name: string; n: number; first: number }[]; plain: number };
+  /** buildings sent to the office PC helper to find on Google Maps */
+  locate?: { job: { id: number; status: string; wanted: string; done: number; total: number; note: string; message: string } | null; helperOnline: boolean; helperNeedsUpdate?: boolean; toFind: number };
 };
 type Pos = { lat: number; lng: number; acc: number; at: number };
 type Item = NearLead & { floor: string; sort: number };
@@ -117,6 +119,18 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
     } catch { if (!memo.data) setLoadErr("Couldn't load your businesses. Check the connection and try again."); }
   }, [local]);
   useEffect(() => { if (initial) { memo.data = initial; setData(initial); } else load(); }, [initial, load]);
+
+  // while the office PC is finding buildings, refresh now and then so they appear as it goes
+  const loc = data?.locate;
+  const finding = !!loc?.job && loc.job.wanted === "run" && ["queued", "running", "paused"].includes(loc.job.status);
+  useEffect(() => {
+    if (!finding || local) return;
+    const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 15_000);
+    return () => clearInterval(t);
+  }, [finding, local, load]);
+  const [locBusy, setLocBusy] = useState(false);
+  const startFind = async () => { setLocBusy(true); await startLocateAction(); await load(); setLocBusy(false); };
+  const stopFind = async () => { setLocBusy(true); await stopLocateAction(); await load(); setLocBusy(false); };
 
   // where I am, following me as I walk
   const watch = useRef<number | null>(null);
@@ -235,6 +249,32 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
           </span>
           <button onClick={place} className="btn btn-primary min-h-12 gap-1.5"><Icon name="locate" size={16} />Place them automatically</button>
         </>
+      ) : null}
+      {!local && loc && (finding || loc.toFind > 0) ? (
+        <div className="flex flex-col gap-1.5 rounded-xl border border-brand/30 bg-brand-tint/40 p-3">
+          <span className="text-[13px] font-semibold">Find the buildings on Google Maps</span>
+          {finding && loc.job ? (
+            <>
+              <div className="h-1.5 overflow-hidden rounded-full bg-white"><div className="h-full bg-brand transition-all" style={{ width: `${loc.job.total ? Math.round((100 * loc.job.done) / loc.job.total) : 3}%` }} /></div>
+              <span className="text-[12px] text-soft">
+                {loc.job.total ? `${loc.job.done} of ${loc.job.total} buildings searched${loc.job.note ? ` · ${loc.job.note}` : ""}. They appear on the map as they're found.` : "Waiting for the office PC to start…"}
+              </span>
+              {!loc.helperOnline ? <span className="text-[12px] font-semibold text-[#7A4300]">The office PC helper is off. Start it on the PC (start_helper.bat) and the search carries on from where it is.</span>
+                : loc.helperNeedsUpdate ? <span className="text-[12px] font-semibold text-[#7A4300]">The helper on the office PC needs updating to search buildings: get the latest app files there (git pull), then restart start_helper.bat.</span> : null}
+              <button onClick={stopFind} disabled={locBusy} className="self-start text-[12px] font-semibold text-muted underline">Stop</button>
+            </>
+          ) : (
+            <>
+              <span className="text-[12px] text-soft">
+                {loc.toFind.toLocaleString()} building{loc.toFind === 1 ? "" : "s"} still to find. The Lead Finder helper on the office PC searches each one on Google Maps the way you would, about one every 10–20 seconds, and places it exactly.
+                {loc.job?.status === "done" && loc.job.note ? ` Last time: ${loc.job.note}.` : ""}{loc.job?.status === "error" ? ` Last time it stopped: ${loc.job.message}` : ""}
+              </span>
+              {!loc.helperOnline ? <span className="text-[12px] text-[#7A4300]">The helper is off right now; the search starts as soon as it&apos;s on.</span>
+                : loc.helperNeedsUpdate ? <span className="text-[12px] text-[#7A4300]">The helper on the office PC needs updating first (git pull there, then restart start_helper.bat).</span> : null}
+              <button onClick={startFind} disabled={locBusy} className="btn btn-primary min-h-11 gap-1.5"><Icon name="search" size={16} />Find {loc.toFind.toLocaleString()} buildings on Google Maps</button>
+            </>
+          )}
+        </div>
       ) : null}
       {!run?.going && report?.buildings.length ? (
         <div className="flex flex-col gap-1">

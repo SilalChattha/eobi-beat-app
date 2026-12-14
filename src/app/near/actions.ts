@@ -54,3 +54,16 @@ export async function linkPositionAction(link: string): Promise<{ lat?: number; 
     return { error: "Couldn't find a position in that link. Drop the pin on the map instead, or in Google Maps long-press the spot and paste the numbers it shows (like 31.5108, 74.3433).", detail: L.lastTrail } as { error: string; detail: string };
   } catch { return { error: "Couldn't open that link just now. Try again, or drop the pin on the map." }; }
 }
+
+/** Hand the buildings still off the map to the office PC helper, to find on Google Maps. */
+export async function startLocateAction(): Promise<{ id?: number; count?: number; already?: boolean; error?: string }> {
+  const me = await requireMe();
+  try { const { startLocate } = await import("@/lib/geo"); return await startLocate(me); }
+  catch (e) { return { error: (e as Error).message }; }
+}
+export async function stopLocateAction() {
+  const me = await requireMe();
+  const { stopLocate } = await import("@/lib/geo");
+  await stopLocate(me);
+  return {};
+}

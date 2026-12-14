@@ -31,7 +31,7 @@ from leadfinder import cba as cbamod
 from leadfinder import geo, sectors as sect, sizing
 from leadfinder.maps import MODES, Blocked, MapsReader, Stopped
 
-VERSION = "1.0"
+VERSION = "1.1"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "data")
 CONFIG = os.path.join(DATA, "helper.json")
@@ -361,6 +361,102 @@ class Search:
 
 
 # ---------------------------------------------------------------------------------------------- main loop
+GENERIC = set("""plaza tower towers center centre building heights mall complex arcade market trade
+business shopping road rd block lahore karachi islamabad pakistan the and of floor main""".split())
+
+
+KINDS = set("plaza tower towers center centre building heights mall complex arcade market trade house hub arcade".split())
+CITY = set("lahore karachi islamabad rawalpindi pakistan".split())
+
+
+def words(s):
+    return [w for w in re.sub(r"[^a-z0-9 ]+", " ", (s or "").lower()).split() if w]
+
+
+def pick_building(cards, name, center, max_km=25):
+    """The search result that is this building: near the city, and carrying the name's own words
+    ("Zohra Heights" needs "zohra"; "Capital Tower" needs "capital" and a tower-ish word if one was given)."""
+    want = words(name)
+    own = [w for w in want if w not in GENERIC and not w.isdigit()] or want
+    best, best_score = None, 0.0
+    for c in cards:
+        coords = c.get("coords") or geo.place_coords(c.get("url", ""))
+        if not coords:
+            m = re.search(r"@(-?\d+\.\d+),(-?\d+\.\d+)", c.get("url", ""))
+            coords = (float(m.group(1)), float(m.group(2))) if m else None
+        if not coords or geo.distance_m(center, coords) > max_km * 1000:
+            continue
+        cname = words(c.get("name", ""))
+        got = set(cname + words(c.get("address", "")))
+        if not all(w in got for w in own):
+            continue
+        # "Golden Plaza" is a building: a "Golden Bakery" won't do
+        if any(w in KINDS for w in want) and not any(w in KINDS for w in cname):
+            continue
+        score = sum(1 for w in want if w in got) / max(1, len(want))
+        extra = [w for w in cname if w not in want and w not in CITY]
+        score -= 0.1 * len(extra)  # the closest name wins over "... Apartments", "... Block B"
+        if score > best_score:
+            best, best_score = dict(c, coords=coords), score
+    return best
+
+
+class Locate(Search):
+    """Find buildings on Google Maps by name (the app's Near me sends the ones it couldn't place)."""
+
+    def run(self):
+        items = self.p.get("items", [])
+        done = set(self.cp.setdefault("located", []))
+        found = sum(1 for pl in self.places.values() if pl.get("found"))
+        self.log(("Resuming" if self.job.get("resumed") else "Starting") + f" finding {len(items)} buildings on Google Maps"
+                 + (f", {len(done)} already done" if done else ""))
+        try:
+            with MapsReader(PROFILE, PLACE_CACHE, headed=self.show, log=self.log,
+                            should_stop=lambda: LOCAL["pause"] or self.control != "run") as browser:
+                for it in items:
+                    if it["key"] in done:
+                        continue
+                    self.check()
+                    q = ", ".join(x for x in (it["name"], it.get("vicinity", ""), it.get("city", "")) if x)
+                    try:
+                        cards = browser.search(q, self.center, 13, max_scrolls=2)
+                    except (Blocked, Stopped, Halt):
+                        raise
+                    except Exception as e:
+                        self.log(f"   '{q}': {type(e).__name__}, skipped")
+                        cards = []
+                    best = pick_building(cards, it["name"], self.center)
+                    pl = {"place_id": "loc:" + it["key"], "name": it["name"], "key": it["key"], "office": it["office"],
+                          "query": q, "found": bool(best), "coords": list(best["coords"]) if best else None,
+                          "matched": (best or {}).get("name", ""), "url": (best or {}).get("url", "")}
+                    found += bool(best)
+                    self.places[pl["place_id"]] = pl
+                    self.mark(pl)
+                    done.add(it["key"])
+                    self.cp["located"] = sorted(done)
+                    self.log(f"   {it['name']}: " + (f"found ({best.get('name', '')})" if best else "not found"))
+                    self.progress("locate", len(done), len(items), f"{found} found so far")
+                    self.report()
+                    browser._pause()
+            self.progress("locate", len(items), len(items), f"{found} found")
+            self.log(f"Finished: {found} of {len(items)} buildings found.")
+            self.report(status="done", message="")
+        except (Halt, Stopped):
+            what = self.control if self.control in ("pause", "stop") else "pause"
+            self.report(status="paused" if what == "pause" else "stopped", message="Paused." if what == "pause" else "Stopped.")
+        except Blocked as e:
+            self.log(f"Google robot check: {e}")
+            self.report(status="error", message="Google asked to confirm this is a person. On the PC, close the helper, run "
+                                                "start_helper.bat --show, solve the check in the browser window, then start again.")
+        except NotConnected:
+            raise
+        except Exception as e:
+            self.log("Error: " + traceback.format_exc()[-800:])
+            self.report(status="error", message=f"{type(e).__name__}: {str(e)[:200]}. Start it again to carry on.")
+        finally:
+            LOCAL["pause"] = False
+
+
 def heartbeat(app, stop):
     """Tell the app this PC is still on, even during a slow step."""
     while not stop.wait(30):
@@ -430,7 +526,8 @@ def main():
                 idle_said = False
             elif w.get("type") == "job":
                 STATE["busy"] = w["job"]["label"]
-                Search(app, w["job"], show=a.show).run()
+                job = w["job"]
+                (Locate if (job.get("params") or {}).get("kind") == "locate" else Search)(app, job, show=a.show).run()
                 idle_said = False
             else:
                 STATE["busy"] = ""

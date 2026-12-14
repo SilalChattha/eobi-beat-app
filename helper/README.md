@@ -27,3 +27,11 @@ switched off mid-search, any connected helper continues it. Ctrl+C in the window
 
 `data/aliases.json`: other names businesses are registered under in CBA (as in the Lead Finder).
 `data/browser_profile`: the helper's own browser profile. Never share it.
+
+## Finding buildings for Near me (helper 1.1+)
+
+Near me can send the buildings it couldn't place to the helper ("Find N buildings on Google Maps").
+The helper searches each building's name on Google Maps the way a person would, picks the result whose
+name matches the building, and sends back its position; every business in that building is then placed.
+It resumes where it stopped. To get it, update this folder on the office PC (git pull) and restart
+start_helper.bat. Older helpers are not given these searches.
