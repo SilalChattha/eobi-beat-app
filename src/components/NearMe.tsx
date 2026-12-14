@@ -4,31 +4,36 @@ import Link from "next/link";
 import { PageHeader } from "./ui";
 import { Icon } from "./Icon";
 import { loadLeaflet } from "./MapPicker";
+import { SheetLinks } from "./SheetLinks";
+import { TargetsSheet } from "./TargetsSheet";
 import { statusOf } from "@/lib/constants";
 import { parseUnit, placeKey, placeList } from "@/lib/places";
 import { todayPK } from "@/lib/dates";
+import { columns, matches, NO_TARGETS, num, reader, ruleSet, type FieldDefLite, type Targets } from "@/lib/targets";
 import { placeSomeAction, startLocateAction, stopLocateAction, type PlaceResult } from "@/app/near/actions";
-import { SheetLinks } from "./SheetLinks";
 
 export type NearLead = {
   id: number; name: string; address: string; location: string; area: string; status: string;
   starred: boolean; resolved: boolean; lat: number | null; lng: number | null; geo: string;
   nextFollowUp?: string | null; campaignId?: number | null;
+  /** the sheet's own columns, for Targets */
+  extra?: Record<string, string>; insuredPersons?: number | null;
 };
 export type NearData = {
   leads: NearLead[]; left: number;
-  lists?: { id: number; name: string }[];
+  lists?: { id: number; name: string; fieldDefs?: FieldDefLite[] }[];
   /** what's still off the map: named buildings the map doesn't know (biggest first), and plain street addresses */
   report?: { buildings: { name: string; n: number; first: number }[]; plain: number };
   /** buildings sent to the office PC helper to find on Google Maps */
   locate?: { job: { id: number; status: string; wanted: string; done: number; total: number; note: string; message: string } | null; helperOnline: boolean; helperNeedsUpdate?: boolean; toFind: number };
 };
 type Pos = { lat: number; lng: number; acc: number; at: number };
-type Item = NearLead & { floor: string; sort: number };
+type Item = NearLead & { floor: string; sort: number; hv: string };
 type Group = { key: string; building: string; lat: number; lng: number; dist: number; approx: boolean; items: Item[] };
-type Only = "all" | "not_visited" | "due" | "starred";
+type Only = "all" | "not_visited" | "contacted" | "due" | "starred";
 
 const RADII = [100, 250, 500, 1000, 2000];
+const ONLY: [Only, string][] = [["all", "All open"], ["not_visited", "Not visited"], ["contacted", "Contacted"], ["due", "Follow-up due"], ["starred", "Starred"]];
 const fmtDist = (m: number) => (m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`);
 function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371000, r = Math.PI / 180;
@@ -37,32 +42,41 @@ function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }
 }
 const directions = (g: { lat: number; lng: number }) => `https://www.google.com/maps/dir/?api=1&destination=${g.lat},${g.lng}&travelmode=walking`;
 const dm = (iso: string) => iso.split("-").reverse().slice(0, 2).join("/");
+/** Which businesses a filter lets through. Contacted = anything beyond "Not visited" (visited, called, messaged, letters). */
+const passes = (l: NearLead, only: Only, today: string) =>
+  only === "all" ? true : only === "starred" ? l.starred : only === "due" ? !!l.nextFollowUp && l.nextFollowUp <= today
+    : only === "contacted" ? l.status !== "not_visited" : l.status === "not_visited";
 
 // ------------------------------------------------------------------ remembering where you were
 /**
  * The screen is kept on the phone, so opening a business and coming back (or closing the app and opening it
  * again) lands exactly where you were. Choices (view, distance, filter, list) are kept for good; where-you-were
- * details (search, open buildings, the building open on the map, map position and zoom, a picked spot, how far
- * down the list) for 12 hours, after which you've likely moved on.
+ * details (search, open buildings, the building open on the map, map position and zoom, full screen, a picked
+ * spot, how far down the list) for 12 hours, after which you've likely moved on.
  */
 type Saved = {
-  view: "list" | "map"; radius: number; only: Only; list: number; q: string;
+  view: "list" | "map"; radius: number; only: Only; list: number; q: string; full: boolean;
   open: string[]; sel: string | null; map: { lat: number; lng: number; z: number } | null;
   spot: { lat: number; lng: number } | null; y: number; last: number | null; at: number;
 };
 const KEY = "beat:near:v2";
-const DEFAULTS: Saved = { view: "list", radius: 500, only: "all", list: 0, q: "", open: [], sel: null, map: null, spot: null, y: 0, last: null, at: 0 };
+const DEFAULTS: Saved = { view: "list", radius: 500, only: "all", list: 0, q: "", full: false, open: [], sel: null, map: null, spot: null, y: 0, last: null, at: 0 };
 function readSaved(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
     if (!s) return DEFAULTS;
     const fresh = Date.now() - (s.at ?? 0) < 12 * 3600_000;
     return { ...DEFAULTS, view: s.view ?? "list", radius: s.radius ?? 500, only: s.only ?? "all", list: s.list ?? 0,
-      ...(fresh ? { q: s.q ?? "", open: s.open ?? [], sel: s.sel ?? null, map: s.map ?? null, spot: s.spot ?? null, y: s.y ?? 0, last: s.last ?? null, at: s.at } : {}) };
+      ...(fresh ? { q: s.q ?? "", full: !!s.full, open: s.open ?? [], sel: s.sel ?? null, map: s.map ?? null, spot: s.spot ?? null, y: s.y ?? 0, last: s.last ?? null, at: s.at } : {}) };
   } catch { return DEFAULTS; }
 }
 function writeSaved(s: Partial<Saved>) {
   try { localStorage.setItem(KEY, JSON.stringify({ ...readSaved(), ...s, at: Date.now() })); } catch { /* private mode: just don't remember */ }
+}
+// Targets are the same ones set on the Leads page, kept per list on this phone
+const tKey = (list: number) => `beat-targets:${list || "all"}`;
+function readTargets(list: number): Targets {
+  try { const v = JSON.parse(localStorage.getItem(tKey(list)) ?? "null"); return v && Array.isArray(v.rules) ? v : NO_TARGETS; } catch { return NO_TARGETS; }
 }
 
 // the last list and position also stay in memory, so coming back draws at once (then refreshes quietly)
@@ -85,22 +99,29 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
   const [list, setList] = useState(0);
   const [q, setQ] = useState("");
   const [view, setView] = useState<"list" | "map">("list");
+  const [full, setFull] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [sel, setSel] = useState<string | null>(null);
   const [last, setLast] = useState<number | null>(null);
+  const [targets, setTargetsState] = useState<Targets>(NO_TARGETS);
+  const [tSheet, setTSheet] = useState(false);
   const [run, setRun] = useState<(PlaceResult & { going: boolean; start: number }) | null>(null);
+  const [fixOpen, setFixOpen] = useState(false);
   const [moreB, setMoreB] = useState(false);
 
   // 1. put everything back before anything is shown
   useLayoutEffect(() => {
     const s = readSaved();
     saved.current = s;
-    setRadius(s.radius); setOnly(s.only); setList(s.list); setQ(s.q); setView(s.view); setOpen(new Set(s.open)); setSel(s.sel); setLast(s.last); setSpot(s.spot);
+    setRadius(s.radius); setOnly(s.only); setList(s.list); setQ(s.q); setView(s.view); setFull(s.full && s.view === "map");
+    setOpen(new Set(s.open)); setSel(s.sel); setLast(s.last); setSpot(s.spot);
     setReady(true);
   }, []);
+  useEffect(() => { if (ready) setTargetsState(readTargets(list)); }, [ready, list]);
+  const setTargets = (t: Targets) => { setTargetsState(t); try { localStorage.setItem(tKey(list), JSON.stringify(t)); } catch { /* full */ } };
   // 2. keep it saved as it changes
-  useEffect(() => { if (ready) writeSaved({ view, radius, only, list, q, open: [...open], sel, spot, last }); }, [ready, view, radius, only, list, q, open, sel, spot, last]);
-  // 3. how far down the list, as you scroll and when you leave
+  useEffect(() => { if (ready) writeSaved({ view, radius, only, list, q, full, open: [...open], sel, spot, last }); }, [ready, view, radius, only, list, q, full, open, sel, spot, last]);
+  // 3. how far down the list, as you scroll
   useEffect(() => {
     if (!ready || view !== "list") return;
     let t: ReturnType<typeof setTimeout> | null = null;
@@ -139,7 +160,7 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
     if (watch.current !== null) navigator.geolocation.clearWatch(watch.current);
     watch.current = navigator.geolocation.watchPosition(
       (p) => { const g = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, at: Date.now() }; memo.pos = g; setGps(g); setPosErr(""); },
-      (e) => setPosErr(e.code === 1 ? "Location is blocked for this app. Allow it in the browser's site settings (the icon left of the address), then tap Try again." : "Couldn't get your location. Step outside or turn on GPS, then tap Try again."),
+      (e) => setPosErr(e.code === 1 ? "Location is blocked for this app. Allow it in the browser's site settings, then tap Try again." : "Couldn't get your location. Step outside or turn on GPS, then tap Try again."),
       { enableHighAccuracy: true, maximumAge: 10_000, timeout: 20_000 },
     );
   }, []);
@@ -147,12 +168,23 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
   // a spot picked on the map wins over GPS until "Use my location"
   const pos = useMemo(() => (spot ? { ...spot, acc: 0, at: 0 } : gps), [spot, gps]);
 
-  const lists = data?.lists ?? [];
+  const lists = useMemo(() => data?.lists ?? [], [data]);
   const listName = list ? lists.find((l) => l.id === list)?.name : "";
   const all = useMemo(() => data?.leads ?? [], [data]);
   const today = todayPK();
-  const live = useMemo(() => all.filter((l) => !l.resolved && (!list || l.campaignId === list) && (
-    only === "all" || (only === "starred" ? l.starred : only === "due" ? !!l.nextFollowUp && l.nextFollowUp <= today : l.status === "not_visited"))), [all, list, only, today]);
+
+  // Targets: any column of the sheet, as on the Leads page
+  const defs = useMemo(() => Object.fromEntries(lists.map((l) => [l.id, l.fieldDefs ?? []])) as Record<number, FieldDefLite[]>, [lists]);
+  const read = useMemo(() => reader(defs), [defs]);
+  const asT = (l: NearLead) => ({ id: l.id, campaignId: l.campaignId ?? null, extra: l.extra ?? {}, insuredPersons: l.insuredPersons ?? null });
+  const inList = useMemo(() => all.filter((l) => !l.resolved && (!list || l.campaignId === list)), [all, list]);
+  const cols = useMemo(() => columns(inList.map(asT), defs), [inList, defs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tRules = useMemo(() => (targets.on ? targets.rules.filter(ruleSet) : []), [targets]);
+  const rankCol = targets.on && targets.rank && cols.some((c) => c.id === targets.rank) ? targets.rank : null;
+  const rankLabel = rankCol ? cols.find((c) => c.id === rankCol)?.label ?? "" : "";
+
+  const live = useMemo(() => inList.filter((l) => passes(l, only, today) && (!tRules.length || matches(asT(l), tRules, read))),
+    [inList, only, today, tRules, read]); // eslint-disable-line react-hooks/exhaustive-deps
   const placed = useMemo(() => live.filter((l) => l.lat !== null && l.lng !== null), [live]);
   const unplaced = live.length - placed.length;
 
@@ -163,18 +195,19 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
       const b = where.get(l.id)?.building ?? "";
       const key = b ? `b:${placeKey(b)}` : `l:${l.id}`;
       const u = parseUnit(l.address, !!b);
-      const item = { ...l, floor: b ? u.floorLabel : "", sort: u.sort };
+      const item = { ...l, floor: b ? u.floorLabel : "", sort: u.sort, hv: rankCol ? read(asT(l), rankCol) : "" };
       const g = m.get(key);
       if (g) { g.items.push(item); if (l.geo !== "lookup") g.approx = false; }
       else m.set(key, { key, building: b, lat: l.lat!, lng: l.lng!, dist: 0, approx: l.geo === "lookup", items: [item] });
     }
     const out = [...m.values()];
     for (const g of out) {
-      g.items.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+      // with a ranking column, the most valuable first; else by floor
+      g.items.sort((a, b) => (rankCol ? (num(b.hv) ?? -Infinity) - (num(a.hv) ?? -Infinity) : 0) || a.sort - b.sort || a.name.localeCompare(b.name));
       g.dist = pos ? Math.min(...g.items.map((i) => metres(pos, { lat: i.lat!, lng: i.lng! }))) : 0;
     }
     return out.sort((a, b) => a.dist - b.dist);
-  }, [placed, where, pos]);
+  }, [placed, where, pos, rankCol, read]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const needle = q.trim().toLowerCase();
   const inside = useMemo(() => {
@@ -196,7 +229,15 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
 
   const opened = (id: number) => { setLast(id); writeSaved({ last: id, y: view === "list" ? window.scrollY : saved.current.y }); };
   const toggle = (k: string) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  const selGroup = sel ? groups.find((g) => g.key === sel) ?? null : null;
+  // a dot is one building; a crowded spot on the map can be several shown together ("c:key1|key2")
+  const selGroup = useMemo(() => {
+    if (!sel) return null;
+    if (!sel.startsWith("c:")) return groups.find((g) => g.key === sel) ?? null;
+    const ks = new Set(sel.slice(2).split("|"));
+    const gs = groups.filter((g) => ks.has(g.key));
+    if (!gs.length) return null;
+    return { key: sel, building: gs.length === 1 ? gs[0].building : `${gs.length} places here`, lat: gs[0].lat, lng: gs[0].lng, dist: Math.min(...gs.map((g) => g.dist)), approx: gs.every((g) => g.approx), items: gs.flatMap((g) => g.items) };
+  }, [sel, groups]);
   const showOnMap = (g: Group) => {
     const v = { lat: g.lat, lng: g.lng, z: 18 };
     saved.current = { ...saved.current, map: v, sel: g.key };
@@ -222,84 +263,77 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
     setRun((x) => (x ? { ...x, going: false } : x));
   };
   const placedTotal = run ? run.sheet + run.code + run.finder + run.building : 0;
-  const top = !!data && unplaced > 0 && placed.length < live.length / 2;
   const report = data?.report;
-  const placeCard = data && unplaced ? (
-    <div className={`card flex flex-col gap-2.5 p-3.5 ${top ? "ring-1 ring-brand/30" : ""}`}>
-      <span className="text-[15px] font-semibold">{unplaced.toLocaleString()} of {live.length.toLocaleString()}{listName ? ` in ${listName}` : ""} aren&apos;t on the map yet</span>
-      {run ? (
-        <div className="flex flex-col gap-1.5">
-          <div className="h-1.5 overflow-hidden rounded-full bg-paper"><div className="h-full bg-brand transition-all" style={{ width: `${run.going ? Math.min(95, Math.round((100 * (run.start - unplaced)) / Math.max(1, run.start)) + 5) : 100}%` }} /></div>
-          <span className="text-[12px] text-soft">
-            {run.going ? "Placing… " : run.error ? "" : "Done. "}
-            {placedTotal ? `${placedTotal.toLocaleString()} placed` : run.going ? "" : "Nothing more could be placed"}
-            {placedTotal ? `: ${[[run.code, "from map codes"], [run.sheet, "from the sheet's links"], [run.finder, "from Lead Finder"], [run.building, "from a neighbour in the same building, plot or address"]].filter(([n]) => n).map(([n, l]) => `${(n as number).toLocaleString()} ${l}`).join(", ")}` : ""}
-            {run.going && run.left ? `. Looking up buildings: ${run.looked} checked, ${run.found} found, ${run.left.toLocaleString()} to go` : ""}
-          </span>
-          {run.error ? <span className="text-[12px] text-[#9A2A1C]">{run.error}</span> : null}
-        </div>
-      ) : null}
-      {local ? (
-        <span className="text-[12px] text-soft">This is the saved copy. Tap <b>Open live</b> at the top to place them automatically.</span>
-      ) : !run?.going && data.left > 0 ? (
-        <>
-          <span className="text-[12px] text-soft">
-            The app places them from what&apos;s already there: map codes in the address (like &ldquo;G8FX+469&rdquo;), map links or coordinates in the sheet, Lead Finder,
-            neighbours in the same building, plot or address, and building names looked up in OpenStreetMap&apos;s free open map data (approximate).
-          </span>
-          <button onClick={place} className="btn btn-primary min-h-12 gap-1.5"><Icon name="locate" size={16} />Place them automatically</button>
-        </>
-      ) : null}
-      {!local && loc && (finding || loc.toFind > 0) ? (
-        <div className="flex flex-col gap-1.5 rounded-xl border border-brand/30 bg-brand-tint/40 p-3">
-          <span className="text-[13px] font-semibold">Find the buildings on Google Maps</span>
-          {finding && loc.job ? (
+
+  // businesses not on the map yet: one line, opened when wanted
+  const fixCard = data && unplaced > 0 ? (
+    <div className="card overflow-hidden">
+      <button onClick={() => setFixOpen(!fixOpen)} aria-expanded={fixOpen} className="flex w-full items-center gap-2.5 px-3.5 py-3 text-left">
+        <Icon name="locate" size={17} className="shrink-0 text-muted" />
+        <span className="min-w-0 flex-1 text-[14px] font-semibold">{unplaced.toLocaleString()} not on the map yet{listName ? ` in ${listName}` : ""}</span>
+        {finding ? <span className="shrink-0 text-[12px] text-brand">Finding…</span> : null}
+        <Icon name="chevron" size={14} className={`shrink-0 text-muted transition-transform ${fixOpen ? "rotate-180" : ""}`} />
+      </button>
+      {fixOpen ? (
+        <div className="flex flex-col gap-2.5 border-t border-line p-3.5">
+          {run ? (
+            <div className="flex flex-col gap-1">
+              <div className="h-1.5 overflow-hidden rounded-full bg-paper"><div className="h-full bg-brand transition-all" style={{ width: `${run.going ? Math.min(95, Math.round((100 * (run.start - unplaced)) / Math.max(1, run.start)) + 5) : 100}%` }} /></div>
+              <span className="text-[12px] text-soft">{run.going ? "Placing… " : run.error ? "" : "Done. "}{placedTotal ? `${placedTotal.toLocaleString()} placed.` : run.going ? "" : "Nothing more could be placed."}</span>
+              {run.error ? <span className="text-[12px] text-[#9A2A1C]">{run.error}</span> : null}
+            </div>
+          ) : null}
+          {local ? <span className="text-[12px] text-soft">Open the live app to place them.</span> : (
             <>
-              <div className="h-1.5 overflow-hidden rounded-full bg-white"><div className="h-full bg-brand transition-all" style={{ width: `${loc.job.total ? Math.round((100 * loc.job.done) / loc.job.total) : 3}%` }} /></div>
-              <span className="text-[12px] text-soft">
-                {loc.job.total ? `${loc.job.done} of ${loc.job.total} buildings searched${loc.job.note ? ` · ${loc.job.note}` : ""}. They appear on the map as they're found.` : "Waiting for the office PC to start…"}
-              </span>
-              {!loc.helperOnline ? <span className="text-[12px] font-semibold text-[#7A4300]">The office PC helper is off. Start it on the PC (start_helper.bat) and the search carries on from where it is.</span>
-                : loc.helperNeedsUpdate ? <span className="text-[12px] font-semibold text-[#7A4300]">The helper on the office PC needs updating to search buildings: get the latest app files there (git pull), then restart start_helper.bat.</span> : null}
-              <button onClick={stopFind} disabled={locBusy} className="self-start text-[12px] font-semibold text-muted underline">Stop</button>
-            </>
-          ) : (
-            <>
-              <span className="text-[12px] text-soft">
-                {loc.toFind.toLocaleString()} building{loc.toFind === 1 ? "" : "s"} still to find. The Lead Finder helper on the office PC searches each one on Google Maps the way you would, about one every 10–20 seconds, and places it exactly.
-                {loc.job?.status === "done" && loc.job.note ? ` Last time: ${loc.job.note}.` : ""}{loc.job?.status === "error" ? ` Last time it stopped: ${loc.job.message}` : ""}
-              </span>
-              {!loc.helperOnline ? <span className="text-[12px] text-[#7A4300]">The helper is off right now; the search starts as soon as it&apos;s on.</span>
-                : loc.helperNeedsUpdate ? <span className="text-[12px] text-[#7A4300]">The helper on the office PC needs updating first (git pull there, then restart start_helper.bat).</span> : null}
-              <button onClick={startFind} disabled={locBusy} className="btn btn-primary min-h-11 gap-1.5"><Icon name="search" size={16} />Find {loc.toFind.toLocaleString()} buildings on Google Maps</button>
+              {!run?.going && data.left > 0 ? <button onClick={place} className="btn btn-primary min-h-11 gap-1.5"><Icon name="locate" size={16} />Place them automatically</button> : null}
+              {loc && (finding || loc.toFind > 0) ? (
+                finding && loc.job ? (
+                  <div className="flex flex-col gap-1">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-paper"><div className="h-full bg-brand transition-all" style={{ width: `${loc.job.total ? Math.round((100 * loc.job.done) / loc.job.total) : 3}%` }} /></div>
+                    <span className="text-[12px] text-soft">{loc.job.total ? `Office PC: ${loc.job.done} of ${loc.job.total} buildings searched on Google Maps.` : "Waiting for the office PC…"}</span>
+                    {!loc.helperOnline ? <span className="text-[12px] text-[#7A4300]">The office PC helper is off.</span> : loc.helperNeedsUpdate ? <span className="text-[12px] text-[#7A4300]">Update the helper on the office PC (git pull) and restart it.</span> : null}
+                    <button onClick={stopFind} disabled={locBusy} className="self-start text-[12px] font-semibold text-muted underline">Stop</button>
+                  </div>
+                ) : (
+                  <button onClick={startFind} disabled={locBusy} className="btn btn-ghost min-h-11 gap-1.5"><Icon name="search" size={16} />Find {loc.toFind.toLocaleString()} buildings on Google Maps (office PC)</button>
+                )
+              ) : null}
+              <SheetLinks lists={lists} current={list} onDone={() => { void place(); }} />
             </>
           )}
+          {report?.buildings.length ? (
+            <div className="flex flex-col gap-1">
+              <span className="text-[12px] text-soft">Pin one business and its building follows:</span>
+              <div className="divide-y divide-line rounded-xl border border-line">
+                {report.buildings.slice(0, moreB ? 30 : 5).map((b) => (
+                  <Link key={b.name} href={`/leads/${b.first}#position`} onClick={() => opened(b.first)} className="flex items-center gap-2 px-3 py-2 active:bg-paper">
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{b.name}</span>
+                    <span className="shrink-0 text-[12px] text-muted">{b.n}</span>
+                    <Icon name="chevron" size={14} className="shrink-0 -rotate-90 text-muted" />
+                  </Link>
+                ))}
+              </div>
+              {report.buildings.length > 5 ? <button onClick={() => setMoreB(!moreB)} className="self-start text-[12px] font-semibold text-brand">{moreB ? "Fewer" : `${report.buildings.length - 5} more`}</button> : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
-      {!run?.going && report?.buildings.length ? (
-        <div className="flex flex-col gap-1">
-          <span className="text-[12px] font-semibold text-soft">Pin one business in each of these and the rest of the building follows:</span>
-          <div className="divide-y divide-line rounded-xl border border-line">
-            {report.buildings.slice(0, moreB ? 30 : 6).map((b) => (
-              <Link key={b.name} href={`/leads/${b.first}#position`} onClick={() => opened(b.first)} className="flex items-center gap-2 px-3 py-2 active:bg-paper">
-                <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{b.name}</span>
-                <span className="shrink-0 text-[12px] text-muted">{b.n} business{b.n === 1 ? "" : "es"}</span>
-                <Icon name="chevron" size={14} className="shrink-0 -rotate-90 text-muted" />
-              </Link>
-            ))}
-          </div>
-          {report.buildings.length > 6 ? <button onClick={() => setMoreB(!moreB)} className="self-start text-[12px] font-semibold text-brand">{moreB ? "Show fewer" : `Show ${report.buildings.length - 6} more`}</button> : null}
-          {report.plain ? <span className="text-[12px] text-muted">{report.plain.toLocaleString()} more have only a street address; they&apos;re placed when you log an in-person visit.</span> : null}
-        </div>
-      ) : (
-        <span className="text-[12px] text-muted">Any that are left get placed exactly when you log an in-person visit (the app saves where you&apos;re standing), or from the business page. One business placed places its whole building.</span>
-      )}
     </div>
   ) : null;
 
+  const tOn = tRules.length > 0;
+  const filterRow = (
+    <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+      <button onClick={() => setTSheet(true)} className={`chip shrink-0 gap-1 ${tOn ? "chip-on" : ""}`} aria-label="High-value targets"><Icon name="radar" size={15} />{tOn ? `Targets · ${live.length}` : "Targets"}</button>
+      {ONLY.map(([k, l]) => (
+        <button key={k} onClick={() => setOnly(k)} className={`chip shrink-0 ${only === k ? "chip-on" : ""}`}>{l}</button>
+      ))}
+    </div>
+  );
+
   return (
     <div className="flex flex-col gap-3 pb-10">
-      <PageHeader title="Near me" sub={pos && data ? `${count} within ${fmtDist(radius)}${listName ? ` · ${listName}` : ""}` : "Your businesses, nearest first"} back="/" right={
+      <PageHeader title="Near me" sub={pos && data ? `${count} within ${fmtDist(radius)}${listName ? ` · ${listName}` : ""}${tOn ? " · targets" : ""}` : "Your businesses, nearest first"} back="/" right={
         <div className="flex shrink-0 rounded-full border border-edge bg-white p-0.5" role="tablist" aria-label="View">
           {(["list", "map"] as const).map((v) => (
             <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-semibold ${view === v ? "bg-brand text-white" : "text-soft"}`}>{v === "list" ? "List" : "Map"}</button>
@@ -307,31 +341,25 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
         </div>
       } />
       <div className="mx-4 flex flex-col gap-3 lg:mx-0">
-        {/* where I am, in one line */}
-        <div className="flex items-center gap-2.5 rounded-2xl border border-line bg-white px-3 py-2.5">
+        {/* where I am · which list */}
+        <div className="flex items-center gap-2.5 rounded-2xl border border-line bg-white px-3 py-2">
           <Icon name="locate" size={17} className={`shrink-0 ${pos ? (spot ? "text-[#B45309]" : "text-brand") : "text-muted"}`} />
-          <span className="min-w-0 flex-1 text-[13px]">
-            {spot ? <span className="font-semibold">Around the spot you picked on the map</span>
+          <span className="min-w-0 flex-1 truncate text-[13px]">
+            {spot ? <span className="font-semibold">Around the spot you picked</span>
               : posErr && !gps ? <span className="text-[#9A2A1C]">{posErr}</span>
               : !gps ? <span className="text-muted">Finding where you are…</span>
-              : <><span className="font-semibold">You&apos;re here</span><span className={gps.acc > 150 ? "text-[#7A4300]" : "text-muted"}> · accurate to {fmtDist(gps.acc)}{gps.acc > 150 ? ", distances may be off" : ""}</span></>}
+              : <><span className="font-semibold">You&apos;re here</span><span className={gps.acc > 150 ? "text-[#7A4300]" : "text-muted"}> · ±{fmtDist(gps.acc)}</span></>}
           </span>
           {spot ? <button onClick={() => { setSpot(null); follow(); }} className="shrink-0 text-[13px] font-semibold text-brand">Use my location</button>
             : posErr && !gps ? <button onClick={follow} className="shrink-0 text-[13px] font-semibold text-brand">Try again</button> : null}
-        </div>
-
-        {/* which list */}
-        {lists.length > 1 ? (
-          <label className={`flex items-center gap-2 rounded-2xl border bg-white px-3 ${list ? "border-brand" : "border-edge"}`}>
-            <Icon name="list" size={16} className={`shrink-0 ${list ? "text-brand" : "text-muted"}`} />
-            <select aria-label="List" value={list} onChange={(e) => { setList(Number(e.target.value)); setSel(null); }} className="min-h-11 w-full min-w-0 bg-transparent text-[14px] font-semibold outline-none">
+          {lists.length > 1 ? (
+            <select aria-label="List" value={list} onChange={(e) => { setList(Number(e.target.value)); setSel(null); }}
+              className={`max-w-[42%] shrink-0 truncate rounded-xl border bg-white px-2 py-1.5 text-[13px] font-semibold outline-none ${list ? "border-brand text-brand" : "border-edge"}`}>
               <option value={0}>All lists</option>
               {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
-          </label>
-        ) : null}
-
-        {top ? placeCard : null}
+          ) : null}
+        </div>
 
         {/* how far, what */}
         <div className="grid grid-cols-5 gap-1 rounded-2xl border border-edge bg-white p-1" role="tablist" aria-label="How far">
@@ -342,19 +370,17 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
             </button>
           ))}
         </div>
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-          {([["all", "All open"], ["not_visited", "Not visited"], ["due", "Follow-up due"], ["starred", "Starred"]] as const).map(([k, l]) => (
-            <button key={k} onClick={() => setOnly(k)} className={`chip shrink-0 ${only === k ? "chip-on" : ""}`}>{l}</button>
-          ))}
-        </div>
+        {filterRow}
         {loadErr ? <p className="rounded-xl bg-[#FDECEC] px-3 py-2 text-[13px] text-[#9A2A1C]">{loadErr} <button onClick={load} className="font-semibold underline">Retry</button></p> : null}
 
         {view === "map" ? (
-          ready ? <NearMap groups={inside} all={groups} pos={pos} gps={gps} radius={radius} sel={selGroup} last={last} saved={saved} today={today}
+          ready ? <NearMap groups={inside} pos={pos} gps={gps} radius={radius} sel={selGroup} last={last} saved={saved} today={today} rankLabel={rankLabel}
+            full={full} onFull={setFull} count={count} filters={filterRow}
+            radiusSelect={<select aria-label="How far" value={radius} onChange={(e) => setRadius(Number(e.target.value))} className="rounded-xl border border-edge bg-white px-2 py-1.5 text-[13px] font-semibold">{RADII.map((r, i) => <option key={r} value={r}>{fmtDist(r)} · {counts[i]}</option>)}</select>}
             onSelect={setSel} onPick={(p) => setSpot(p)} onOpen={opened} /> : null
         ) : !data ? (
           <p className="py-6 text-center text-[13px] text-muted">Loading your businesses…</p>
-        ) : !pos || !placed.length ? null : (
+        ) : !pos ? null : (
           <>
             <label className="flex items-center gap-2 rounded-2xl border border-edge bg-white px-3 focus-within:border-brand">
               <Icon name="search" size={16} className="shrink-0 text-muted" />
@@ -370,18 +396,17 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
             ) : (
               <div className="flex flex-col gap-2">
                 {inside.map((g) => (
-                  <GroupCard key={g.key} g={g} today={today} last={last}
+                  <GroupCard key={g.key} g={g} today={today} last={last} rankLabel={rankLabel}
                     open={open.has(g.key) || g.items.length <= 3 || !!needle || g.items.some((i) => i.id === last)}
                     onToggle={() => toggle(g.key)} onOpen={opened} onMap={() => showOnMap(g)} />
                 ))}
               </div>
             )}
+            {fixCard}
           </>
         )}
-
-        {!top ? placeCard : null}
-        {!local && data && !run?.going ? <SheetLinks lists={lists} current={list} onDone={() => { void place(); }} /> : null}
       </div>
+      {tSheet ? <TargetsSheet cols={cols} value={targets} count={(t) => inList.filter((l) => matches(asT(l), t.rules.filter(ruleSet), read)).length} total={inList.length} onApply={setTargets} onClose={() => setTSheet(false)} /> : null}
     </div>
   );
 }
@@ -393,7 +418,7 @@ function FollowUp({ d, today }: { d?: string | null; today: string }) {
   return <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${late ? "bg-[#FDECEC] text-[#9A2A1C]" : "bg-[#FFF3DC] text-[#7A4300]"}`}>{late ? `Overdue ${dm(d)}` : "Due today"}</span>;
 }
 
-function Row({ l, today, last, onOpen, building }: { l: Item; today: string; last: number | null; onOpen: (id: number) => void; building: boolean }) {
+function Row({ l, today, last, onOpen, building, rankLabel }: { l: Item; today: string; last: number | null; onOpen: (id: number) => void; building: boolean; rankLabel: string }) {
   const st = statusOf(l.status);
   return (
     <Link href={`/leads/${l.id}`} onClick={() => onOpen(l.id)} data-lead={l.id}
@@ -401,6 +426,7 @@ function Row({ l, today, last, onOpen, building }: { l: Item; today: string; las
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-semibold">{l.starred ? "★ " : ""}{l.name}</span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          {rankLabel && l.hv ? <span className="rounded-full bg-[#EEF2FF] px-1.5 py-0.5 text-[11px] font-semibold text-[#3730A3]">{rankLabel}: {l.hv}</span> : null}
           {building && l.floor && l.floor !== "Floor not known" ? <span className="text-[12px] text-muted">{l.floor}</span> : null}
           <FollowUp d={l.nextFollowUp} today={today} />
           {l.id === last ? <span className="text-[11px] font-semibold text-brand">Last opened</span> : null}
@@ -417,7 +443,7 @@ function summary(items: NearLead[]) {
   return nv === items.length ? "none visited" : nv ? `${nv} not visited` : "all contacted";
 }
 
-function GroupCard({ g, today, last, open, onToggle, onOpen, onMap }: { g: Group; today: string; last: number | null; open: boolean; onToggle: () => void; onOpen: (id: number) => void; onMap: () => void }) {
+function GroupCard({ g, today, last, open, rankLabel, onToggle, onOpen, onMap }: { g: Group; today: string; last: number | null; open: boolean; rankLabel: string; onToggle: () => void; onOpen: (id: number) => void; onMap: () => void }) {
   const one = !g.building;
   const head = one ? g.items[0].name : g.building;
   const due = g.items.filter((i) => i.nextFollowUp && i.nextFollowUp <= today).length;
@@ -437,10 +463,10 @@ function GroupCard({ g, today, last, open, onToggle, onOpen, onMap }: { g: Group
         <a href={directions(g)} target="_blank" rel="noreferrer" aria-label={`Directions to ${head}`} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-edge text-brand"><Icon name="locate" size={16} /></a>
       </div>
       {one ? (
-        <div className="border-t border-line"><Row l={g.items[0]} today={today} last={last} onOpen={onOpen} building={false} /></div>
+        <div className="border-t border-line"><Row l={g.items[0]} today={today} last={last} onOpen={onOpen} building={false} rankLabel={rankLabel} /></div>
       ) : open ? (
         <div className="divide-y divide-line border-t border-line">
-          {g.items.map((l) => <Row key={l.id} l={l} today={today} last={last} onOpen={onOpen} building />)}
+          {g.items.map((l) => <Row key={l.id} l={l} today={today} last={last} onOpen={onOpen} building rankLabel={rankLabel} />)}
         </div>
       ) : (
         <button onClick={onToggle} className="w-full border-t border-line py-2 text-[13px] font-semibold text-brand">Show all {g.items.length}</button>
@@ -450,11 +476,13 @@ function GroupCard({ g, today, last, open, onToggle, onOpen, onMap }: { g: Group
 }
 
 /**
- * The same on a map: me, the distance ring and a dot per building (number = businesses in it). Tapping a dot
- * opens its businesses in a panel over the map. The map's position, zoom and open panel are remembered.
+ * The map: only what the filters and the distance let through. Places close together on screen are merged into
+ * one bubble with their total (tap to zoom in; at full zoom it opens them all). A dot opens its businesses in a
+ * panel. Can go full screen. Position, zoom, full screen and the open panel are remembered.
  */
-function NearMap({ groups, all, pos, gps, radius, sel, last, saved, today, onSelect, onPick, onOpen }: {
-  groups: Group[]; all: Group[]; pos: Pos | null; gps: Pos | null; radius: number; sel: Group | null; last: number | null; today: string;
+function NearMap({ groups, pos, gps, radius, sel, last, saved, today, rankLabel, full, onFull, count, filters, radiusSelect, onSelect, onPick, onOpen }: {
+  groups: Group[]; pos: Pos | null; gps: Pos | null; radius: number; sel: Group | null; last: number | null; today: string; rankLabel: string;
+  full: boolean; onFull: (v: boolean) => void; count: number; filters: React.ReactNode; radiusSelect: React.ReactNode;
   saved: React.MutableRefObject<Saved>; onSelect: (k: string | null) => void; onPick: (p: { lat: number; lng: number }) => void; onOpen: (id: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -464,6 +492,7 @@ function NearMap({ groups, all, pos, gps, radius, sel, last, saved, today, onSel
   const [up, setUp] = useState(false);
   const cb = useRef({ onSelect, onPick, sel });
   cb.current = { onSelect, onPick, sel };
+  const drawRef = useRef<() => void>(() => {});
   const centred = useRef(false);
 
   useEffect(() => {
@@ -471,14 +500,13 @@ function NearMap({ groups, all, pos, gps, radius, sel, last, saved, today, onSel
     loadLeaflet().then((Lf) => {
       if (dead || !box.current || map.current) return;
       const s = saved.current.map;
-      // back where I left it; otherwise on me
       const start = s ? { c: [s.lat, s.lng], z: s.z } : pos ? { c: [pos.lat, pos.lng], z: 16 } : { c: [31.515, 74.345], z: 13 };
       centred.current = !!s || !!pos;
       const m = Lf.map(box.current, { zoomControl: false }).setView(start.c, start.z);
       Lf.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(m);
-      // tapping the map closes an open building; otherwise it picks a spot to look around
       m.on("click", (e: { latlng: { lat: number; lng: number } }) => { if (cb.current.sel) cb.current.onSelect(null); else cb.current.onPick({ lat: e.latlng.lat, lng: e.latlng.lng }); });
       m.on("moveend", () => { const c = m.getCenter(); const v = { lat: c.lat, lng: c.lng, z: m.getZoom() }; saved.current = { ...saved.current, map: v }; writeSaved({ map: v }); });
+      m.on("zoomend", () => drawRef.current());
       map.current = m;
       layer.current = Lf.layerGroup().addTo(m);
       setTimeout(() => m.invalidateSize(), 50);
@@ -487,27 +515,53 @@ function NearMap({ groups, all, pos, gps, radius, sel, last, saved, today, onSel
     return () => { dead = true; map.current?.remove(); map.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // full screen: the page behind stays still; the map takes its new size
   useEffect(() => {
+    if (!up) return;
+    document.body.style.overflow = full ? "hidden" : "";
+    setTimeout(() => map.current?.invalidateSize(), 60);
+    return () => { document.body.style.overflow = ""; };
+  }, [full, up]);
+
+  drawRef.current = () => {
     const Lf = window.L, m = map.current, g = layer.current;
     if (!up || !Lf || !m || !g) return;
     g.clearLayers();
-    const shown = new Set(groups.map((x) => x.key));
-    for (const x of all) {
-      const near = shown.has(x.key);
-      const nv = x.items.filter((i) => i.status === "not_visited").length;
-      const due = x.items.some((i) => i.nextFollowUp && i.nextFollowUp <= today);
-      const isSel = sel?.key === x.key, isLast = x.items.some((i) => i.id === last);
-      const size = isSel ? 38 : 28;
-      const bg = !near ? "#A3ADA6" : due ? "#B45309" : nv ? "#0E5A3C" : "#6B7A70";
-      const icon = Lf.divIcon({ className: "", iconSize: [size, size], iconAnchor: [size / 2, size / 2],
-        html: `<div data-group="${x.key.replace(/"/g, "")}" style="width:${size}px;height:${size}px;border-radius:999px;background:${bg};color:#fff;font:600 ${isSel ? 13 : 12}px system-ui;display:flex;align-items:center;justify-content:center;border:${isSel ? 3 : 2}px solid ${isLast && !isSel ? "#2563EB" : "#fff"};box-shadow:0 1px 4px rgba(0,0,0,.35)${x.approx ? ";opacity:.8" : ""}">${x.items.length}</div>` });
-      Lf.marker([x.lat, x.lng], { icon, zIndexOffset: isSel ? 1000 : near ? 100 : 0 }).addTo(g).on("click", (e: { originalEvent?: Event }) => {
-        e.originalEvent?.stopPropagation?.();
-        cb.current.onSelect(x.key);
-      });
+    // merge places that would overlap on screen at this zoom
+    const R = 46;
+    const pts = groups.map((x) => ({ x, p: m.latLngToContainerPoint([x.lat, x.lng]) })).sort((a, b) => b.x.items.length - a.x.items.length);
+    const clusters: { p: { x: number; y: number }; members: Group[] }[] = [];
+    for (const it of pts) {
+      const c = clusters.find((k) => Math.hypot(k.p.x - it.p.x, k.p.y - it.p.y) < R);
+      if (c) c.members.push(it.x); else clusters.push({ p: it.p, members: [it.x] });
+    }
+    for (const c of clusters) {
+      const items = c.members.flatMap((x) => x.items);
+      const n = items.length;
+      const nv = items.some((i) => i.status === "not_visited");
+      const due = items.some((i) => i.nextFollowUp && i.nextFollowUp <= today);
+      const isSel = !!sel && (sel.key === c.members[0].key || (sel.key.startsWith("c:") && c.members.some((x) => sel.key.includes(x.key))));
+      const isLast = items.some((i) => i.id === last);
+      const many = c.members.length > 1;
+      const size = (isSel ? 8 : 0) + (n >= 100 ? 44 : n >= 20 ? 38 : n >= 5 ? 32 : 28);
+      const bg = due ? "#B45309" : nv ? "#0E5A3C" : "#6B7A70";
+      const html = `<div style="width:${size}px;height:${size}px;border-radius:999px;background:${bg};color:#fff;font:700 ${n >= 100 ? 12 : 13}px system-ui;display:flex;align-items:center;justify-content:center;border:${isSel ? 3 : 2}px solid ${isLast && !isSel ? "#2563EB" : "#fff"};box-shadow:0 1px 4px rgba(0,0,0,.35)${many ? `,0 0 0 4px ${bg}33` : ""}">${n}</div>`;
+      const at = many
+        ? m.containerPointToLatLng([c.members.reduce((s, x) => s + m.latLngToContainerPoint([x.lat, x.lng]).x, 0) / c.members.length, c.members.reduce((s, x) => s + m.latLngToContainerPoint([x.lat, x.lng]).y, 0) / c.members.length])
+        : [c.members[0].lat, c.members[0].lng];
+      Lf.marker(at, { icon: Lf.divIcon({ className: "", iconSize: [size, size], iconAnchor: [size / 2, size / 2], html }), zIndexOffset: isSel ? 1000 : n }).addTo(g)
+        .on("click", (e: { originalEvent?: Event }) => {
+          e.originalEvent?.stopPropagation?.();
+          if (!many) { cb.current.onSelect(c.members[0].key); return; }
+          const b = Lf.latLngBounds(c.members.map((x) => [x.lat, x.lng]));
+          const spread = m.latLngToContainerPoint(b.getNorthEast()).distanceTo(m.latLngToContainerPoint(b.getSouthWest()));
+          // still overlapping at full zoom (one spot): show them together
+          if (m.getZoom() >= 18 || spread < 4) cb.current.onSelect("c:" + c.members.map((x) => x.key).join("|"));
+          else m.fitBounds(b.pad(0.4), { maxZoom: 18 });
+        });
     }
     if (pos) {
-      Lf.circle([pos.lat, pos.lng], { radius, color: "#0E5A3C", weight: 1.5, fillOpacity: 0.04, dashArray: "5 5", interactive: false }).addTo(g);
+      Lf.circle([pos.lat, pos.lng], { radius, color: "#0E5A3C", weight: 1.5, fillOpacity: 0.03, dashArray: "5 5", interactive: false }).addTo(g);
       if (!pos.at) Lf.circleMarker([pos.lat, pos.lng], { radius: 7, color: "#fff", weight: 2.5, fillColor: "#B45309", fillOpacity: 1, interactive: false }).addTo(g);
     }
     if (gps) {
@@ -515,36 +569,45 @@ function NearMap({ groups, all, pos, gps, radius, sel, last, saved, today, onSel
       Lf.circleMarker([gps.lat, gps.lng], { radius: 7, color: "#fff", weight: 2.5, fillColor: "#2563EB", fillOpacity: 1, interactive: false }).addTo(g);
       if (!centred.current) { m.setView([gps.lat, gps.lng], 16); centred.current = true; }
     }
-  }, [up, groups, all, pos, gps, radius, sel, last, today]);
+  };
+  useEffect(() => { drawRef.current(); }, [up, groups, pos, gps, radius, sel, last, today]);
 
   if (failed) return <div className="card p-5 text-center text-[13px] text-muted">The map couldn&apos;t load here. The list still works.</div>;
+  const btn = "flex h-10 w-10 items-center justify-center rounded-xl bg-white shadow";
   return (
-    <div className="relative h-[calc(100dvh-410px)] min-h-[340px] w-full overflow-hidden rounded-2xl border border-line">
+    <div className={full ? "fixed inset-0 z-[1200] bg-white" : "relative h-[calc(100dvh-330px)] min-h-[360px] w-full overflow-hidden rounded-2xl border border-line"}>
       <div ref={box} className="absolute inset-0" style={{ zIndex: 0 }} />
-      <div className="absolute right-2.5 top-2.5 z-[500] flex flex-col gap-2">
-        <button aria-label="Zoom in" onClick={() => map.current?.zoomIn()} className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[20px] font-semibold shadow">+</button>
-        <button aria-label="Zoom out" onClick={() => map.current?.zoomOut()} className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[20px] font-semibold shadow">−</button>
-        <button aria-label="Go to my location" onClick={() => { if (gps) map.current?.setView([gps.lat, gps.lng], Math.max(16, map.current.getZoom())); }} className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#2563EB] shadow"><Icon name="locate" size={18} /></button>
+      {full ? (
+        <div className="absolute inset-x-0 top-0 z-[500] flex flex-col gap-2 bg-gradient-to-b from-white via-white/95 to-white/0 px-3 pb-4 pt-[max(10px,env(safe-area-inset-top))]">
+          <div className="flex items-center gap-2">
+            <button onClick={() => onFull(false)} aria-label="Exit full screen" className={btn}><Icon name="collapse" size={18} /></button>
+            <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{count} within</span>
+            {radiusSelect}
+          </div>
+          {filters}
+        </div>
+      ) : null}
+      <div className={`absolute right-2.5 z-[500] flex flex-col gap-2 ${full ? "top-[124px]" : "top-2.5"}`}>
+        {!full ? <button aria-label="Full screen" onClick={() => onFull(true)} className={btn}><Icon name="expand" size={17} /></button> : null}
+        <button aria-label="Zoom in" onClick={() => map.current?.zoomIn()} className={`${btn} text-[20px] font-semibold`}>+</button>
+        <button aria-label="Zoom out" onClick={() => map.current?.zoomOut()} className={`${btn} text-[20px] font-semibold`}>−</button>
+        <button aria-label="Go to my location" onClick={() => { if (gps) map.current?.setView([gps.lat, gps.lng], Math.max(16, map.current.getZoom())); }} className={`${btn} text-[#2563EB]`}><Icon name="locate" size={18} /></button>
       </div>
-      {!sel ? (
-        <span className="pointer-events-none absolute bottom-2.5 left-2.5 right-14 z-[500] rounded-xl bg-white/90 px-2.5 py-1.5 text-[11px] text-soft shadow-sm">
-          Tap a dot for its businesses · green: some not visited · orange: follow-up due · grey: farther than the distance
-        </span>
-      ) : (
-        <div className="absolute inset-x-0 bottom-0 z-[600] flex max-h-[62%] flex-col rounded-t-2xl bg-white shadow-[0_-4px_16px_rgba(0,0,0,.18)]" role="dialog" aria-label={sel.building || sel.items[0].name}>
+      {sel ? (
+        <div className="absolute inset-x-0 bottom-0 z-[600] flex max-h-[60%] flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(0,0,0,.18)]" role="dialog" aria-label={sel.building || sel.items[0].name}>
           <div className="flex items-center gap-1.5 border-b border-line py-2 pl-3.5 pr-1.5">
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] font-semibold">{sel.building || sel.items[0].name}</span>
-              <span className="text-[12px] text-muted">{pos ? `${fmtDist(sel.dist)} away · ` : ""}{sel.items.length} business{sel.items.length === 1 ? "" : "es"} · {summary(sel.items)}{sel.approx ? " · approx." : ""}</span>
+              <span className="text-[12px] text-muted">{pos ? `${fmtDist(sel.dist)} · ` : ""}{sel.items.length} business{sel.items.length === 1 ? "" : "es"} · {summary(sel.items)}{sel.approx ? " · approx." : ""}</span>
             </span>
             <a href={directions(sel)} target="_blank" rel="noreferrer" aria-label="Directions" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-edge text-brand"><Icon name="locate" size={16} /></a>
             <button onClick={() => onSelect(null)} aria-label="Close" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-paper"><Icon name="x" size={18} /></button>
           </div>
           <div className="divide-y divide-line overflow-y-auto overscroll-contain">
-            {sel.items.map((l) => <Row key={l.id} l={l} today={today} last={last} onOpen={onOpen} building={!!sel.building} />)}
+            {sel.items.map((l) => <Row key={l.id} l={l} today={today} last={last} onOpen={onOpen} building={!!sel.building} rankLabel={rankLabel} />)}
           </div>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -23,7 +23,7 @@ export function TargetsSheet({ cols, value, count, total, onApply, onClose }: {
   const numIn = (v: string) => (v.trim() === "" || Number.isNaN(Number(v)) ? null : Number(v));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center lg:items-center" role="dialog" aria-modal="true" aria-label="High-value targets">
+    <div className="fixed inset-0 z-[1300] flex items-end justify-center lg:items-center" role="dialog" aria-modal="true" aria-label="High-value targets">
       <button className="absolute inset-0 bg-[rgba(15,26,20,0.38)]" aria-label="Close" onClick={onClose} />
       <div className="sheet-enter safe-bottom relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-3xl bg-white shadow-[0_-8px_30px_rgba(0,0,0,0.12)] lg:max-w-lg lg:rounded-3xl">
         <div className="flex items-start gap-3 px-5 pb-3 pt-4">

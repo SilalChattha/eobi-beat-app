@@ -386,11 +386,11 @@ export async function placeSome(me: Me, max = 8) {
 /** What Near me lists: every business on my beats, with its position if it has one. */
 export async function nearData(me: Me) {
   if (!me.beatIds.length) return { leads: [], left: 0, lists: [], report: { buildings: [], plain: 0 } };
-  const lists = await db.select({ id: schema.campaigns.id, name: schema.campaigns.name }).from(schema.campaigns).where(inArray(schema.campaigns.beatId, me.beatIds));
+  const lists = await db.select({ id: schema.campaigns.id, name: schema.campaigns.name, fieldDefs: schema.campaigns.fieldDefs }).from(schema.campaigns).where(inArray(schema.campaigns.beatId, me.beatIds));
   const rows = await db.select({
     id: leads.id, name: leads.name, address: leads.address, location: leads.location, area: leads.area,
     status: leads.status, starred: leads.starred, resolved: sql<boolean>`${leads.resolvedAt} is not null`,
-    lat: leads.lat, lng: leads.lng, geo: leads.geo, campaignId: leads.campaignId, beatId: leads.beatId, extra: leads.extra, nextFollowUp: leads.nextFollowUp,
+    lat: leads.lat, lng: leads.lng, geo: leads.geo, campaignId: leads.campaignId, beatId: leads.beatId, extra: leads.extra, nextFollowUp: leads.nextFollowUp, insuredPersons: leads.insuredPersons,
   }).from(leads).where(inArray(leads.beatId, me.beatIds));
   // how many a "place them" run could still try: not on the map, and not already looked up without luck
   const unplaced = rows.filter((r) => r.lat === null);
@@ -404,7 +404,7 @@ export async function nearData(me: Me) {
   left += shortLeft.size;
   const { key } = namesFor((await Promise.all(offs.map(officeRows))).flat());
   left += unplaced.filter((r) => { const k = key(r); return !instant.has(r.id) && !shortLeft.has(r.id) && k && !tried.has(k); }).length;
-  return { leads: rows.map(({ extra: _e, beatId: _b, ...r }) => r), left, lists, report: unplaced.length ? await unplacedReport(me) : { buildings: [], plain: 0 }, locate: await locateState(me) };
+  return { leads: rows.map(({ beatId: _b, ...r }) => r), left, lists, report: unplaced.length ? await unplacedReport(me) : { buildings: [], plain: 0 }, locate: await locateState(me) };
 }
 
 // ---------------------------------------------------------------- map links from the original sheet
