@@ -38,11 +38,11 @@ export async function sheetLinksAction(campaignId: number, header: string, items
 }
 
 /** A position from a pasted map link, short ones (maps.app.goo.gl/…) included. */
-export async function linkPositionAction(link: string): Promise<{ lat?: number; lng?: number; error?: string }> {
+export async function linkPositionAction(link: string): Promise<{ lat?: number; lng?: number; error?: string; detail?: string }> {
   await requireMe();
   try {
-    const { positionFromLink } = await import("@/lib/links");
-    const p = await positionFromLink(link);
-    return p ?? { error: "Couldn't find a position in that link. Open it in Google Maps, tap Share, and copy the link again — or drop the pin on the map." };
+    const L = await import("@/lib/links");
+    const p = await L.positionFromLink(link);
+    return p ?? { error: "Couldn't find a position in that link. Drop the pin on the map instead, or in Google Maps long-press the spot and paste the numbers it shows (like 31.5108, 74.3433).", detail: L.lastTrail } as { error: string; detail: string };
   } catch { return { error: "Couldn't open that link just now. Try again, or drop the pin on the map." }; }
 }

@@ -37,7 +37,7 @@ export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number
     const r = await linkPositionAction(t);
     if (n !== seq.current) return;
     if (r.lat != null && r.lng != null) { setSpot([r.lat, r.lng]); setReading("ok"); setMsg(""); }
-    else { setReading("bad"); setMsg(r.error ?? "Couldn't read that link."); }
+    else { setReading("bad"); setMsg(`${r.error ?? "Couldn't read that link."}${r.detail ? `\n(${r.detail})` : ""}`); }
   };
 
   const save = async (p: { lat: number; lng: number }, source: "site" | "map") => {
@@ -94,7 +94,7 @@ export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number
           {has && lead.geo !== "site" && lead.geo !== "map" ? <button onClick={clear} disabled={!!busy} className="w-full text-left text-[12px] font-semibold text-muted underline">Wrong place? Take it off the map</button> : null}
         </div>
       )}
-      {msg ? <p className="text-[12px] text-soft">{msg}</p> : null}
+      {msg ? <p className="whitespace-pre-line text-[12px] text-soft">{msg}</p> : null}
     </div>
   );
 }
