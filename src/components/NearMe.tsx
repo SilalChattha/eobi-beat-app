@@ -9,13 +9,17 @@ import { TargetsSheet } from "./TargetsSheet";
 import { statusOf } from "@/lib/constants";
 import { parseUnit, placeKey, placeList } from "@/lib/places";
 import { todayPK } from "@/lib/dates";
+import { INDUSTRIES, OTHER, industryOf } from "@/lib/industry";
+import { STATUSES } from "@/lib/constants";
 import { columns, matches, NO_TARGETS, num, reader, ruleSet, type FieldDefLite, type Targets } from "@/lib/targets";
 import { placeSomeAction, startLocateAction, stopLocateAction, type PlaceResult } from "@/app/near/actions";
 
 export type NearLead = {
   id: number; name: string; address: string; location: string; area: string; status: string;
   starred: boolean; resolved: boolean; lat: number | null; lng: number | null; geo: string;
-  nextFollowUp?: string | null; campaignId?: number | null;
+  nextFollowUp?: string | null; campaignId?: number | null; category?: string;
+  /** how it has been reached (activities, letters) */
+  visited?: boolean; called?: boolean; messaged?: boolean; lettered?: boolean; planB?: boolean;
   /** the sheet's own columns, for Targets */
   extra?: Record<string, string>; insuredPersons?: number | null;
 };
@@ -30,10 +34,14 @@ export type NearData = {
 type Pos = { lat: number; lng: number; acc: number; at: number };
 type Item = NearLead & { floor: string; sort: number; hv: string };
 type Group = { key: string; building: string; lat: number; lng: number; dist: number; approx: boolean; items: Item[] };
-type Only = "all" | "not_visited" | "contacted" | "due" | "starred";
+/** How a business has been reached. "none" = not yet in any way; "any" = in some way (status past Not visited too). */
+type Reach = "none" | "any" | "visited" | "called" | "messaged" | "lettered";
+/** Near me's filters: within a section any option will do; across sections all must hold. */
+export type NearFilters = { reach: Reach[]; status: string[]; starred: boolean; planB: boolean; due: boolean; industry: string[]; closed: boolean };
+export const NO_FILTERS: NearFilters = { reach: [], status: [], starred: false, planB: false, due: false, industry: [], closed: false };
+const REACH: [Reach, string][] = [["none", "Not contacted yet"], ["any", "Contacted (any way)"], ["visited", "Visited"], ["called", "Called"], ["messaged", "WhatsApp'd"], ["lettered", "Letter sent"]];
 
 const RADII = [100, 250, 500, 1000, 2000];
-const ONLY: [Only, string][] = [["all", "All open"], ["not_visited", "Not visited"], ["contacted", "Contacted"], ["due", "Follow-up due"], ["starred", "Starred"]];
 const fmtDist = (m: number) => (m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`);
 function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371000, r = Math.PI / 180;
@@ -42,10 +50,21 @@ function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }
 }
 const directions = (g: { lat: number; lng: number }) => `https://www.google.com/maps/dir/?api=1&destination=${g.lat},${g.lng}&travelmode=walking`;
 const dm = (iso: string) => iso.split("-").reverse().slice(0, 2).join("/");
-/** Which businesses a filter lets through. Contacted = anything beyond "Not visited" (visited, called, messaged, letters). */
-const passes = (l: NearLead, only: Only, today: string) =>
-  only === "all" ? true : only === "starred" ? l.starred : only === "due" ? !!l.nextFollowUp && l.nextFollowUp <= today
-    : only === "contacted" ? l.status !== "not_visited" : l.status === "not_visited";
+const reached = (l: NearLead) => !!(l.visited || l.called || l.messaged || l.lettered) || l.status !== "not_visited";
+const reachOk = (l: NearLead, r: Reach) =>
+  r === "none" ? !reached(l) : r === "any" ? reached(l) : r === "visited" ? !!l.visited : r === "called" ? !!l.called : r === "messaged" ? !!l.messaged : !!l.lettered;
+/** Whether a business passes the filters (industry worked out once per business, passed in). */
+function passes(l: NearLead, f: NearFilters, today: string, industry: string) {
+  if (l.resolved && !f.closed) return false;
+  if (f.reach.length && !f.reach.some((r) => reachOk(l, r))) return false;
+  if (f.status.length && !f.status.includes(l.status)) return false;
+  if (f.starred && !l.starred) return false;
+  if (f.planB && !l.planB) return false;
+  if (f.due && !(l.nextFollowUp && l.nextFollowUp <= today)) return false;
+  if (f.industry.length && !f.industry.includes(industry)) return false;
+  return true;
+}
+const filterCount = (f: NearFilters) => f.reach.length + f.status.length + f.industry.length + (f.starred ? 1 : 0) + (f.planB ? 1 : 0) + (f.due ? 1 : 0) + (f.closed ? 1 : 0);
 
 // ------------------------------------------------------------------ remembering where you were
 /**
@@ -55,20 +74,23 @@ const passes = (l: NearLead, only: Only, today: string) =>
  * spot, how far down the list) for 12 hours, after which you've likely moved on.
  */
 type Saved = {
-  view: "list" | "map"; radius: number; only: Only; list: number; q: string; full: boolean;
+  view: "list" | "map"; radius: number; f: NearFilters; list: number; q: string; full: boolean;
   open: string[]; sel: string | null; map: { lat: number; lng: number; z: number } | null;
   spot: { lat: number; lng: number } | null; y: number; last: number | null; at: number;
   /** the business found with the map's search (its building stays open on the map) */
   focus: number | null;
 };
 const KEY = "beat:near:v2";
-const DEFAULTS: Saved = { view: "list", radius: 500, only: "all", list: 0, q: "", full: false, open: [], sel: null, map: null, spot: null, y: 0, last: null, at: 0, focus: null };
+const DEFAULTS: Saved = { view: "list", radius: 500, f: NO_FILTERS, list: 0, q: "", full: false, open: [], sel: null, map: null, spot: null, y: 0, last: null, at: 0, focus: null };
 function readSaved(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
     if (!s) return DEFAULTS;
     const fresh = Date.now() - (s.at ?? 0) < 12 * 3600_000;
-    return { ...DEFAULTS, view: s.view ?? "list", radius: s.radius ?? 500, only: s.only ?? "all", list: s.list ?? 0,
+    // filters are kept for good (an older phone's one quick filter becomes the matching filter)
+    const old = (s as unknown as { only?: string }).only;
+    const f: NearFilters = s.f ? { ...NO_FILTERS, ...s.f } : { ...NO_FILTERS, reach: old === "not_visited" ? ["none"] : old === "contacted" ? ["any"] : [], starred: old === "starred", due: old === "due" };
+    return { ...DEFAULTS, view: s.view ?? "list", radius: s.radius ?? 500, f, list: s.list ?? 0,
       ...(fresh ? { q: s.q ?? "", full: !!s.full, open: s.open ?? [], sel: s.sel ?? null, map: s.map ?? null, spot: s.spot ?? null, y: s.y ?? 0, last: s.last ?? null, at: s.at, focus: s.focus ?? null } : {}) };
   } catch { return DEFAULTS; }
 }
@@ -97,7 +119,8 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
   const [posErr, setPosErr] = useState("");
   const [spot, setSpot] = useState<{ lat: number; lng: number } | null>(null);
   const [radius, setRadius] = useState(500);
-  const [only, setOnly] = useState<Only>("all");
+  const [f, setF] = useState<NearFilters>(NO_FILTERS);
+  const [drawer, setDrawer] = useState(false);
   const [list, setList] = useState(0);
   const [q, setQ] = useState("");
   const [view, setView] = useState<"list" | "map">("list");
@@ -118,14 +141,14 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
   useLayoutEffect(() => {
     const s = readSaved();
     saved.current = s;
-    setRadius(s.radius); setOnly(s.only); setList(s.list); setQ(s.q); setView(s.view); setFull(s.full && s.view === "map");
+    setRadius(s.radius); setF(s.f); setList(s.list); setQ(s.q); setView(s.view); setFull(s.full && s.view === "map");
     setOpen(new Set(s.open)); setSel(s.sel); setLast(s.last); setSpot(s.spot); setFocus(s.focus);
     setReady(true);
   }, []);
   useEffect(() => { if (ready) setTargetsState(readTargets(list)); }, [ready, list]);
   const setTargets = (t: Targets) => { setTargetsState(t); try { localStorage.setItem(tKey(list), JSON.stringify(t)); } catch { /* full */ } };
   // 2. keep it saved as it changes
-  useEffect(() => { if (ready) writeSaved({ view, radius, only, list, q, full, open: [...open], sel, spot, last, focus }); }, [ready, view, radius, only, list, q, full, open, sel, spot, last, focus]);
+  useEffect(() => { if (ready) writeSaved({ view, radius, f, list, q, full, open: [...open], sel, spot, last, focus }); }, [ready, view, radius, f, list, q, full, open, sel, spot, last, focus]);
   // 3. how far down the list, as you scroll
   useEffect(() => {
     if (!ready || view !== "list") return;
@@ -182,14 +205,15 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
   const defs = useMemo(() => Object.fromEntries(lists.map((l) => [l.id, l.fieldDefs ?? []])) as Record<number, FieldDefLite[]>, [lists]);
   const read = useMemo(() => reader(defs), [defs]);
   const asT = (l: NearLead) => ({ id: l.id, campaignId: l.campaignId ?? null, extra: l.extra ?? {}, insuredPersons: l.insuredPersons ?? null });
-  const inList = useMemo(() => all.filter((l) => !l.resolved && (!list || l.campaignId === list)), [all, list]);
+  const industryById = useMemo(() => new Map(all.map((l) => [l.id, industryOf(l)])), [all]);
+  const inList = useMemo(() => all.filter((l) => (f.closed || !l.resolved) && (!list || l.campaignId === list)), [all, list, f.closed]);
   const cols = useMemo(() => columns(inList.map(asT), defs), [inList, defs]); // eslint-disable-line react-hooks/exhaustive-deps
   const tRules = useMemo(() => (targets.on ? targets.rules.filter(ruleSet) : []), [targets]);
   const rankCol = targets.on && targets.rank && cols.some((c) => c.id === targets.rank) ? targets.rank : null;
   const rankLabel = rankCol ? cols.find((c) => c.id === rankCol)?.label ?? "" : "";
 
-  const live = useMemo(() => inList.filter((l) => passes(l, only, today) && (!tRules.length || matches(asT(l), tRules, read))),
-    [inList, only, today, tRules, read]); // eslint-disable-line react-hooks/exhaustive-deps
+  const live = useMemo(() => inList.filter((l) => passes(l, f, today, industryById.get(l.id) ?? "") && (!tRules.length || matches(asT(l), tRules, read))),
+    [inList, f, today, tRules, read, industryById]); // eslint-disable-line react-hooks/exhaustive-deps
   const placed = useMemo(() => live.filter((l) => l.lat !== null && l.lng !== null), [live]);
   const unplaced = live.length - placed.length;
 
@@ -391,12 +415,31 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
   );
 
   const tOn = tRules.length > 0;
+  const nF = filterCount(f);
+  const active: { label: string; off: () => void }[] = [
+    ...f.reach.map((r) => ({ label: REACH.find((x) => x[0] === r)![1], off: () => setF({ ...f, reach: f.reach.filter((x) => x !== r) }) })),
+    ...f.status.map((k) => ({ label: statusOf(k).label, off: () => setF({ ...f, status: f.status.filter((x) => x !== k) }) })),
+    ...(f.starred ? [{ label: "★ Starred", off: () => setF({ ...f, starred: false }) }] : []),
+    ...(f.planB ? [{ label: "Plan B", off: () => setF({ ...f, planB: false }) }] : []),
+    ...(f.due ? [{ label: "Follow-up due", off: () => setF({ ...f, due: false }) }] : []),
+    ...f.industry.map((k) => ({ label: k, off: () => setF({ ...f, industry: f.industry.filter((x) => x !== k) }) })),
+    ...(f.closed ? [{ label: "Incl. closed", off: () => setF({ ...f, closed: false }) }] : []),
+  ];
+  const quick: { label: string; on: () => void }[] = [
+    { label: "Not contacted yet", on: () => setF({ ...f, reach: ["none"] }) },
+    { label: "Visited", on: () => setF({ ...f, reach: ["visited"] }) },
+    { label: "Contacted", on: () => setF({ ...f, reach: ["any"] }) },
+    { label: "★ Starred", on: () => setF({ ...f, starred: true }) },
+    { label: "Plan B", on: () => setF({ ...f, planB: true }) },
+    { label: "Follow-up due", on: () => setF({ ...f, due: true }) },
+  ];
   const filterRow = (
     <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+      <button onClick={() => setDrawer(true)} className={`chip shrink-0 gap-1 ${nF ? "chip-on" : ""}`} aria-label="Filters"><Icon name="filter" size={15} />Filters{nF ? ` · ${nF}` : ""}</button>
       <button onClick={() => setTSheet(true)} className={`chip shrink-0 gap-1 ${tOn ? "chip-on" : ""}`} aria-label="High-value targets"><Icon name="radar" size={15} />{tOn ? `Targets · ${live.length}` : "Targets"}</button>
-      {ONLY.map(([k, l]) => (
-        <button key={k} onClick={() => setOnly(k)} className={`chip shrink-0 ${only === k ? "chip-on" : ""}`}>{l}</button>
-      ))}
+      {active.length
+        ? active.map((a) => <button key={a.label} onClick={a.off} className="chip shrink-0 gap-1 border-brand/40 bg-brand-tint text-brand" aria-label={`Remove ${a.label}`}>{a.label}<Icon name="x" size={13} /></button>)
+        : quick.map((x) => <button key={x.label} onClick={x.on} className="chip shrink-0">{x.label}</button>)}
     </div>
   );
 
@@ -476,6 +519,8 @@ export function NearMe({ initial, local = false }: { initial?: NearData; local?:
           </>
         )}
       </div>
+      {drawer ? <FilterDrawer f={f} onChange={setF} onClose={() => setDrawer(false)} today={today} industryOf={(l) => industryById.get(l.id) ?? ""}
+        base={inList.filter((l) => !tRules.length || matches(asT(l), tRules, read))} tOn={tOn} onTargets={() => { setDrawer(false); setTSheet(true); }} /> : null}
       {tSheet ? <TargetsSheet cols={cols} value={targets} count={(t) => inList.filter((l) => matches(asT(l), t.rules.filter(ruleSet), read)).length} total={inList.length} onApply={setTargets} onClose={() => setTSheet(false)} /> : null}
     </div>
   );
@@ -696,6 +741,72 @@ function NearMap({ search, fly, focus, groups, pos, gps, radius, sel, last, save
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * All of Near me's filters in one place, with how many businesses each would leave (given the others).
+ * Changes apply as you tap; "Show N" closes it.
+ */
+function FilterDrawer({ f, onChange, onClose, base, today, industryOf: ind, tOn, onTargets }: {
+  f: NearFilters; onChange: (f: NearFilters) => void; onClose: () => void; base: NearLead[]; today: string;
+  industryOf: (l: NearLead) => string; tOn: boolean; onTargets: () => void;
+}) {
+  const n = (g: NearFilters) => base.filter((l) => passes(l, g, today, ind(l))).length;
+  const total = n(f);
+  const flip = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x]);
+  // industries present in these businesses, most common first
+  const inds = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of base) if (passes(l, { ...f, industry: [] }, today, ind(l))) m.set(ind(l), (m.get(ind(l)) ?? 0) + 1);
+    return [...INDUSTRIES, OTHER].filter((k) => m.get(k) || f.industry.includes(k)).sort((a, b) => (a === OTHER ? 1 : b === OTHER ? -1 : (m.get(b) ?? 0) - (m.get(a) ?? 0))).map((k) => [k, m.get(k) ?? 0] as const);
+  }, [base, f, today, ind]);
+  const chip = (on: boolean, label: React.ReactNode, count: number | null, tap: () => void, key: string) => (
+    <button key={key} onClick={tap} aria-pressed={on} className={`chip gap-1 ${on ? "chip-on" : ""} ${!on && count === 0 ? "opacity-45" : ""}`}>
+      {label}{count !== null ? <span className={on ? "opacity-80" : "text-muted"}>{count}</span> : null}
+    </button>
+  );
+  const Section = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
+    <section className="flex flex-col gap-2 border-b border-line pb-3.5">
+      <span className="flex items-baseline gap-2"><span className="text-[14px] font-semibold">{title}</span>{hint ? <span className="text-[11px] text-muted">{hint}</span> : null}</span>
+      <div className="flex flex-wrap gap-1.5">{children}</div>
+    </section>
+  );
+  return (
+    <div className="fixed inset-0 z-[1250] flex flex-col justify-end bg-black/35" onClick={onClose}>
+      <div className="flex max-h-[88dvh] flex-col rounded-t-3xl bg-white" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Filters">
+        <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+          <span className="flex-1 text-[17px] font-semibold">Filters</span>
+          {filterCount(f) ? <button onClick={() => onChange(NO_FILTERS)} className="text-[13px] font-semibold text-muted underline">Clear all</button> : null}
+          <button onClick={onClose} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-full text-muted"><Icon name="x" size={18} /></button>
+        </div>
+        <div className="flex flex-col gap-3.5 overflow-y-auto overscroll-contain px-4 py-3.5">
+          <Section title="How you've reached them" hint="any of these">
+            {REACH.map(([k, l]) => chip(f.reach.includes(k), l, n({ ...f, reach: [k] }), () => onChange({ ...f, reach: k === "none" ? (f.reach.includes("none") ? [] : ["none"]) : flip(f.reach.filter((x) => x !== "none"), k) }), k))}
+          </Section>
+          <Section title="Marked">
+            {chip(f.starred, "★ Starred", n({ ...f, starred: true }), () => onChange({ ...f, starred: !f.starred }), "starred")}
+            {chip(f.planB, "Plan B", n({ ...f, planB: true }), () => onChange({ ...f, planB: !f.planB }), "planb")}
+            {chip(f.due, "Follow-up due", n({ ...f, due: true }), () => onChange({ ...f, due: !f.due }), "due")}
+            <button onClick={onTargets} className={`chip gap-1 ${tOn ? "chip-on" : ""}`}><Icon name="radar" size={14} />{tOn ? "Targets on · edit" : "High-value targets…"}</button>
+          </Section>
+          <Section title="Status" hint="any of these">
+            {STATUSES.map((st) => ({ st, c: n({ ...f, status: [st.key] }) })).filter(({ st, c }) => c > 0 || f.status.includes(st.key))
+              .map(({ st, c }) => chip(f.status.includes(st.key), st.label, c, () => onChange({ ...f, status: flip(f.status, st.key) }), st.key))}
+          </Section>
+          <Section title="Industry" hint="from Google's category, the sheet, or the name">
+            {inds.map(([k, c]) => chip(f.industry.includes(k), k, c, () => onChange({ ...f, industry: flip(f.industry, k) }), k))}
+          </Section>
+          <label className="flex items-center gap-2.5 pb-1">
+            <input type="checkbox" className="h-5 w-5 accent-[#0E5A3C]" checked={f.closed} onChange={(e) => onChange({ ...f, closed: e.target.checked })} />
+            <span className="text-[14px]">Include closed businesses <span className="text-muted">(registered, resolved)</span></span>
+          </label>
+        </div>
+        <div className="border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+          <button onClick={onClose} className="btn btn-primary min-h-12 w-full text-[15px]">Show {total.toLocaleString()} business{total === 1 ? "" : "es"}</button>
+        </div>
+      </div>
     </div>
   );
 }

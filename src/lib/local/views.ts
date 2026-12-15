@@ -213,3 +213,26 @@ export function todayModel(d: LocalData): TodayModel {
     recent,
   };
 }
+
+/* ------------------------------------------------------------------ near me */
+
+/** Near me from the phone's copy: every business with its position and how it has been reached. */
+export function nearLocal(d: LocalData) {
+  return {
+    left: 0,
+    lists: d.campaigns.map((c) => ({ id: c.id, name: c.name, fieldDefs: c.fieldDefs })),
+    leads: d.leads.map((l) => {
+      const acts = d.byLead.acts.get(l.id) ?? [];
+      return {
+        id: l.id, name: l.name, address: l.address, location: l.location, area: l.area, status: l.status, starred: l.starred, resolved: l.resolved,
+        lat: l.lat ?? null, lng: l.lng ?? null, geo: l.geo ?? "", nextFollowUp: l.nextFollowUp, campaignId: l.campaignId,
+        extra: l.extra ?? {}, insuredPersons: l.insuredPersons ?? null, category: l.category ?? "",
+        visited: acts.some((a) => a.kind === "visit" || a.kind === "visit_in"),
+        called: acts.some((a) => a.kind === "call_out" || a.kind === "call_in"),
+        messaged: acts.some((a) => a.kind === "whatsapp"),
+        lettered: (d.byLead.notices.get(l.id) ?? []).some((n) => !n.voided),
+        planB: acts.some((a) => a.outcome.includes("Plan B")),
+      };
+    }),
+  };
+}

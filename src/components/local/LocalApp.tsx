@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { LocalModeProvider } from "@/lib/local/mode";
-import { loadLocal, listProps, leadProps, campaignCards, todayLocal, todayModel, type LocalData } from "@/lib/local/views";
+import { loadLocal, nearLocal, listProps, leadProps, campaignCards, todayLocal, todayModel, type LocalData } from "@/lib/local/views";
 import { TodayView } from "@/components/TodayView";
 import { LOCAL_CHANGED, useSync } from "@/lib/local/status";
 import { startSync } from "@/lib/local/sync";
@@ -112,7 +112,7 @@ function App() {
   if (path === "/notices/new") return chrome(<LocalGenerate d={d} ids={(sp.get("ids") ?? "").split(",").map(Number).filter(Boolean)} />, false);
   if (path === "/view") return <LocalPdf d={d} src={sp.get("src") ?? ""} name={sp.get("name") ?? "EOBI notice"} back={sp.get("back") ?? "/"} />;
   if (path === "/activity") return chrome(<LocalActivity d={d} />);
-  if (path === "/near") return chrome(<NearMe local initial={{ left: 0, lists: d.campaigns.map((c) => ({ id: c.id, name: c.name, fieldDefs: c.fieldDefs })), leads: d.leads.map((l) => ({ campaignId: l.campaignId, extra: l.extra ?? {}, insuredPersons: l.insuredPersons ?? null, id: l.id, name: l.name, address: l.address, location: l.location, area: l.area, status: l.status, starred: l.starred, resolved: l.resolved, lat: l.lat ?? null, lng: l.lng ?? null, geo: l.geo ?? "", nextFollowUp: l.nextFollowUp })) }} />);
+  if (path === "/near") return chrome(<NearMe local initial={nearLocal(d)} />);
   return chrome(<NotHere what="This screen needs a connection." path={target} />);
 }
 

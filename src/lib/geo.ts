@@ -391,6 +391,13 @@ export async function nearData(me: Me) {
     id: leads.id, name: leads.name, address: leads.address, location: leads.location, area: leads.area,
     status: leads.status, starred: leads.starred, resolved: sql<boolean>`${leads.resolvedAt} is not null`,
     lat: leads.lat, lng: leads.lng, geo: leads.geo, campaignId: leads.campaignId, beatId: leads.beatId, extra: leads.extra, nextFollowUp: leads.nextFollowUp, insuredPersons: leads.insuredPersons,
+    category: leads.category,
+    // how the business has been reached, for Near me's filters
+    visited: sql<boolean>`exists (select 1 from activities a where a.lead_id = "leads"."id" and a.kind in ('visit', 'visit_in'))`,
+    called: sql<boolean>`exists (select 1 from activities a where a.lead_id = "leads"."id" and a.kind in ('call_out', 'call_in'))`,
+    messaged: sql<boolean>`exists (select 1 from activities a where a.lead_id = "leads"."id" and a.kind = 'whatsapp')`,
+    lettered: sql<boolean>`exists (select 1 from notices n where n.lead_id = "leads"."id" and not n.voided)`,
+    planB: sql<boolean>`exists (select 1 from activities a where a.lead_id = "leads"."id" and a.outcome like '%Plan B%')`,
   }).from(leads).where(inArray(leads.beatId, me.beatIds));
   // how many a "place them" run could still try: not on the map, and not already looked up without luck
   const unplaced = rows.filter((r) => r.lat === null);
