@@ -15,6 +15,8 @@ export type SyncState = {
   /** first download / directory download progress, e.g. "Directory 12,000 of 48,210" */
   progress: string;
   ready: boolean;    // the phone has a copy
+  /** when the server last answered quickly (ms), 0 if not yet */
+  fastAt?: number;
 };
 
 /** What the server draws, and what the first render in the browser must match (the real state follows right after). */
@@ -27,6 +29,8 @@ export function setSync(patch: Partial<SyncState>) {
   subs.forEach((f) => f());
 }
 export const getSync = () => state;
+/** A page of the live app, opened even if the phone recently fell back to the saved copy for slowness. */
+export const liveHref = (path: string) => path.replace(/^([^#]*?)(\?[^#]*)?(#.*)?$/, (_m, p: string, q = "", h = "") => `${p}${q ? `${q}&` : "?"}_live=1${h}`);
 
 export function useSync(): SyncState {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state, () => SERVER);

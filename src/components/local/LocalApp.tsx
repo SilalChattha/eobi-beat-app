@@ -9,7 +9,7 @@ import Link from "next/link";
 import { LocalModeProvider } from "@/lib/local/mode";
 import { loadLocal, nearLocal, listProps, leadProps, campaignCards, todayLocal, todayModel, type LocalData } from "@/lib/local/views";
 import { TodayView } from "@/components/TodayView";
-import { LOCAL_CHANGED, useSync } from "@/lib/local/status";
+import { LOCAL_CHANGED, getSync, liveHref, useSync } from "@/lib/local/status";
 import { startSync } from "@/lib/local/sync";
 import { warmPdf } from "@/lib/local/letters";
 import { LeadsList } from "@/components/LeadsList";
@@ -73,7 +73,7 @@ function App() {
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/local")) return;
       e.preventDefault(); e.stopPropagation();
-      go(url.pathname + url.search);
+      void go(url.pathname + url.search);
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
@@ -123,8 +123,20 @@ function resolveId(d: LocalData, id: number) {
   return real && d.leads.some((l) => l.id === real) ? real : id;
 }
 
-function go(path: string) {
-  if (localSupports(path)) location.assign(localHref(path));
+/** Is the server answering quickly right now? (a 1.5 s look; a recent quick answer counts) */
+async function quick(): Promise<boolean> {
+  const s = getSync();
+  if (!s.online) return false;
+  if (!s.slow && Date.now() - (s.fastAt ?? 0) < 30_000) return true;
+  const t = new Promise<boolean>((res) => setTimeout(() => res(false), 1500));
+  const ping = fetch(`/api/ping?_=${Date.now()}`, { cache: "no-store" }).then((r) => r.status === 204 || r.ok).catch(() => false);
+  return Promise.race([ping, t]);
+}
+
+async function go(path: string) {
+  // a good connection again: back to the live app; a weak or no connection: the next screen from the saved copy
+  if (await quick()) location.assign(liveHref(path));
+  else if (localSupports(path)) location.assign(localHref(path));
   else location.assign(path); // needs the server: try it (the service worker shows a message if it can't)
 }
 
@@ -134,7 +146,7 @@ function SavedBar({ target }: { target: string }) {
     <div className={`sticky top-0 z-40 flex items-center gap-2 border-b px-4 py-1.5 ${s.online ? "border-line bg-white/95 backdrop-blur" : "border-[#E8C77A] bg-[#FFF8E8]"}`}>
       {s.online ? null : <Icon name="wifiOff" size={14} className="shrink-0 text-[#7A4300]" />}
       <span className="min-w-0 flex-1"><SyncPill compact /></span>
-      {s.online && !s.slow ? <a href={target} onClick={(e) => { e.preventDefault(); e.stopPropagation(); location.assign(target); }} className="shrink-0 text-[12px] font-semibold text-brand">Open live</a> : <span className="shrink-0 text-[11px] font-semibold text-[#7A4300]">Saved copy</span>}
+      {s.online && !s.slow ? <a href={target} onClick={(e) => { e.preventDefault(); e.stopPropagation(); location.assign(liveHref(target)); }} className="shrink-0 text-[12px] font-semibold text-brand">Open live</a> : <span className="shrink-0 text-[11px] font-semibold text-[#7A4300]">Saved copy</span>}
     </div>
   );
 }
@@ -159,7 +171,7 @@ function NotHere({ what, path }: { what: string; path: string }) {
       <p className="text-[13px] text-soft">Lists, businesses, visits, the directory check and offline notices all work without a connection.</p>
       <div className="flex gap-2">
         <Link href="/" className="btn btn-ghost min-h-11">Today</Link>
-        {s.online ? <button onClick={() => location.assign(path.startsWith("/local") ? "/" : path)} className="btn btn-primary min-h-11">Try with connection</button> : null}
+        {s.online ? <button onClick={() => location.assign(liveHref(path.startsWith("/local") ? "/" : path))} className="btn btn-primary min-h-11">Try with connection</button> : null}
       </div>
     </div>
   );

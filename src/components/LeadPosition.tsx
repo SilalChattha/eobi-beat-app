@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
+import { liveHref, useSync } from "@/lib/local/status";
 import { useRouter } from "next/navigation";
 import { Icon } from "./Icon";
 import { MapPicker, parseLocation } from "./MapPicker";
@@ -76,7 +77,7 @@ export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number
         </span>
         {has ? <a href={`https://www.google.com/maps/search/?api=1&query=${lead.lat},${lead.lng}`} target="_blank" rel="noreferrer" className="shrink-0 text-[13px] font-semibold text-brand">View</a> : null}
       </div>
-      {local ? <span className="text-[12px] text-muted">Changing it needs a connection.</span> : mode === "map" ? (
+      {local ? <LiveOnly what="Changing it" href={`/leads/${lead.id}#position`} /> : mode === "map" ? (
         <div className="flex flex-col gap-2">
           <MapPicker center={spot} radius={12} onChange={setSpot} />
           <input className="input text-[14px]" value={paste} onChange={(e) => onPaste(e.target.value)} placeholder="…or paste a Google Maps link / coordinates" aria-label="Map link or coordinates" />
@@ -98,4 +99,12 @@ export function LeadPosition({ lead, local }: { lead: { id: number; lat?: number
       {msg ? <p className="whitespace-pre-line text-[12px] text-soft">{msg}</p> : null}
     </div>
   );
+}
+
+/** In the saved copy: open the live page for something only the server can do, or say it waits for a connection. */
+function LiveOnly({ what, href }: { what: string; href: string }) {
+  const s = useSync();
+  return s.online
+    ? <a href={liveHref(href)} className="self-start text-[13px] font-semibold text-brand">{what} — open live</a>
+    : <span className="text-[12px] text-muted">{what} needs a connection.</span>;
 }

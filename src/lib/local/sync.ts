@@ -207,7 +207,7 @@ export function syncNow(): Promise<void> {
       do {
         again = false;
         const p = await probe();
-        setSync({ online: p.online, slow: p.slow });
+        setSync({ online: p.online, slow: p.slow, ...(p.online && !p.slow ? { fastAt: Date.now() } : {}) });
         if (!p.online) break;
         setSync({ syncing: true });
         const meta = await getMeta();

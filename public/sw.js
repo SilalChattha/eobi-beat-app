@@ -134,6 +134,11 @@ self.addEventListener("fetch", (e) => {
 
   if (req.mode === "navigate") {
     e.respondWith((async () => {
+      // "_live" = the person asked for the live app (or the saved copy saw a good connection): wait for it
+      if (url.searchParams.has("_live")) {
+        slowUntil = 0;
+        try { return await fetch(req); } catch { if (localPath(url) && (await localReady())) return toLocal(url); return (await caches.match("/offline")) || Response.error(); }
+      }
       const canLocal = localPath(url) && (await localReady());
       if (canLocal && slowUntil > Date.now()) { recheck(); return toLocal(url); }
       const r = await race(req, canLocal ? SLOW_MS : 15000);

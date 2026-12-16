@@ -14,6 +14,7 @@ import { NoticeEditor } from "./NoticeEditor";
 import { markSeenAction } from "@/app/actions";
 import { saveFlags, saveLog, savePatch } from "@/lib/local/actions";
 import { useAfterSave, useLocalMode } from "@/lib/local/mode";
+import { getSync, liveHref } from "@/lib/local/status";
 import { ACTIVITY_KINDS, LETTERS, STATUSES, fieldLabel, statusOf, letterOf } from "@/lib/constants";
 import { chain, nextLetter } from "@/lib/letters";
 import { addDays, daysBetween, dmy, niceDate, timeAgo } from "@/lib/dates";
@@ -59,15 +60,30 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
   const willSign = reprint.hasSignature && ropts.sign;
   const [sending, setSending] = useState<number | null>(null);
   const [letterEdit, setLetterEditState] = useState<string | null>(null);
+  const [needNet, setNeedNet] = useState("");
   const setLetterEdit = (k: string | null) => {
     if (k && localModeOn) {
       const exists = notices.some((x) => x.type === k && !x.voided);
-      if (!exists) location.assign(`/local?u=${encodeURIComponent(`/notices/new?ids=${lead.id}`)}`);
-      else alert("Editing a letter needs a connection. It's saved; you can change it when you're back online.");
+      if (!exists) { location.assign(`/local?u=${encodeURIComponent(`/notices/new?ids=${lead.id}`)}`); return; }
+      // editing a letter is done on the server: with a connection, open this business live with the editor open
+      const s = getSync();
+      if (s.online) { location.assign(liveHref(`/leads/${lead.id}?letter=${k}`)); return; }
+      setNeedNet("You're offline. Changing a letter needs a connection; it opens here as soon as you're back online.");
       return;
     }
     setLetterEditState(k);
   };
+  // arriving with ?letter=… (from the saved copy): open that letter's editor, then tidy the address
+  useEffect(() => {
+    if (localModeOn) return;
+    const u = new URL(location.href);
+    const k = u.searchParams.get("letter");
+    if (u.searchParams.has("letter") || u.searchParams.has("_live")) {
+      if (k && LETTERS.some((L) => L.key === k)) setLetterEditState(k);
+      u.searchParams.delete("letter"); u.searchParams.delete("_live");
+      window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
+    }
+  }, [localModeOn]);
   const issued = notices.filter((x) => !x.voided);
   const router = useRouter();
   const [logOpen, setLogOpen] = useState<null | { kind: string }>(null);
@@ -234,6 +250,12 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
 
         {/* notices: what's been sent (each with its own WhatsApp button), then the next one to issue */}
         <div className="card flex flex-col gap-3 p-3.5">
+          {needNet ? (
+            <div className="flex items-start gap-2 rounded-xl bg-[#FFF8E8] px-3 py-2 text-[12px] text-[#7A4300]">
+              <Icon name="wifiOff" size={14} className="mt-0.5 shrink-0" /><span className="flex-1">{needNet}</span>
+              <button onClick={() => setNeedNet("")} aria-label="Dismiss" className="shrink-0"><Icon name="x" size={14} /></button>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between gap-2">
             <span className="text-[15px] font-semibold">Notices</span>
             {/* progress through the four notices; tap one to record or correct it */}
