@@ -11,13 +11,14 @@ import "server-only";
  */
 import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { directoryChanges, directoryVersion } from "./eobi";
 import type { Me } from "./session";
 import { canSeeBeat } from "./session";
 import { applyPatch, defaultFooter, logActivity, setFlags, type LeadPatch, type LogInput } from "./server";
 import { addPastNotice, createBatch, syncNextRef, type BatchInput } from "./notices";
 import { letterOf, type LetterKey } from "./constants";
 
-const { leads, notices, activities, campaigns, beats, offices, users, beatMembers, noticeBatches, clientOps, refReservations, directoryImports } = schema;
+const { leads, notices, activities, campaigns, beats, offices, users, beatMembers, noticeBatches, clientOps, refReservations } = schema;
 
 export type Cursor = { t: string; a: number };
 const SLACK_MS = 60_000; // re-send a minute of overlap: concurrent writes can land with slightly older timestamps
@@ -84,8 +85,7 @@ async function reference(me: Me) {
     officeIds.length ? db.select({ id: offices.id, code: offices.code, name: offices.name, addressLines: offices.addressLines, phone: offices.phone, refPrefix: offices.refPrefix, templateSet: offices.templateSet, signatoryDefault: offices.signatoryDefault, nextRef: offices.nextRef }).from(offices).where(inArray(offices.id, officeIds)) : [],
     beatIds.length ? db.selectDistinct({ id: users.id, name: users.name, color: users.color, phone: users.phone }).from(beatMembers).innerJoin(users, eq(users.id, beatMembers.userId)).where(inArray(beatMembers.beatId, beatIds)) : [],
     heldRefs(me),
-    officeIds.length ? db.select({ id: directoryImports.id, officeId: directoryImports.officeId, total: directoryImports.total, createdAt: directoryImports.createdAt })
-      .from(directoryImports).where(and(inArray(directoryImports.officeId, officeIds), eq(directoryImports.status, "active"))).orderBy(desc(directoryImports.createdAt)) : [],
+    officeIds.length ? directoryVersion() : null,
   ]);
   const f = defaultFooter(me);
   return {
@@ -98,22 +98,16 @@ async function reference(me: Me) {
     },
     campaigns: camps.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })),
     beats: beatRows, offices: offs, team, held,
-    directories: dirs.map((d) => ({ ...d, createdAt: d.createdAt.toISOString() })),
+    // the EOBI directory (our regions), as one "directory" whose version is the latest change
+    directories: dirs && dirs.seq > 0 ? [{ id: 1, officeId: 0, total: dirs.ours, seq: dirs.seq, createdAt: dirs.at ?? new Date().toISOString() }] : [],
   };
 }
 
 /* ------------------------------------------------------------------ directory */
 
-/** One page of a region's directory, as compact rows: [id, name, mainCode, subCode, address, city, ips]. */
-export async function directoryPage(me: Me, importId: number, after: number, limit: number) {
-  const [imp] = await db.select().from(directoryImports).where(eq(directoryImports.id, importId));
-  if (!imp) throw new Error("Directory not found.");
-  const officeIds = me.beatIds.length ? (await db.selectDistinct({ id: beats.officeId }).from(beats).where(inArray(beats.id, me.beatIds))).map((b) => b.id) : [];
-  if (me.role !== "admin" && !officeIds.includes(imp.officeId)) throw new Error("Not allowed.");
-  const e = schema.directoryEntries;
-  const rows = await db.select({ id: e.id, name: e.name, mainCode: e.mainCode, subCode: e.subCode, address: e.address, city: e.city, ips: e.ips })
-    .from(e).where(and(eq(e.importId, importId), gt(e.id, after))).orderBy(e.id).limit(limit);
-  return rows.map((r) => [r.id, r.name, r.mainCode, r.subCode, r.address, r.city, r.ips ?? null] as const);
+/** Changes to the EOBI directory after a seq, for the phone (see eobi.directoryChanges). */
+export async function directoryPage(_me: Me, after: number, limit: number) {
+  return directoryChanges(after, limit);
 }
 
 /* ------------------------------------------------------------------ refs held by the phone */

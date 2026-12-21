@@ -46,11 +46,12 @@ const display = (field: string, v: string | null) => {
   return v;
 };
 
-export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff, waTemplate, nearby, lastCheck, cbaOnline, reprint }: {
+export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, activities, changes, seenAt, members, office, signoff, waTemplate, nearby, lastCheck, cbaOnline, reprint, cbaFlag }: {
   me: { id: number; name: string; color: string }; today: string; lead: Lead; fieldDefs: FieldDef[]; campaignName: string;
   notices: N[]; activities: Act[]; changes: Chg[]; seenAt: string; members: { id: number; name: string; color: string }[];
   office: { name: string; refPrefix: string }; signoff: { name: string; cell: string }; waTemplate: string | null; nearby?: Nearby;
   lastCheck: Parameters<typeof RegistrationCard>[0]["lastCheck"]; cbaOnline: boolean; reprint: ReprintDefaults;
+  cbaFlag?: Parameters<typeof RegistrationCard>[0]["flag"];
 }) {
   const localModeOn = useLocalMode();
   // Old letters (e.g. recorded from paper) have no signature / area officer on record: add mine when viewing or sharing.
@@ -326,7 +327,7 @@ export function LeadView({ me, today, lead, fieldDefs, campaignName, notices, ac
           ) : null}
         </div>
 
-        <RegistrationCard lead={{ id: lead.id, name: lead.name, address: lead.address, eobiNo: lead.eobiNo }} lastCheck={lastCheck} cbaOnline={cbaOnline} />
+        <RegistrationCard lead={{ id: lead.id, name: lead.name, address: lead.address, eobiNo: lead.eobiNo }} lastCheck={lastCheck} cbaOnline={cbaOnline} flag={cbaFlag ?? null} />
 
         {lead.resolvedAt ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border border-line bg-[#F1F3F0] p-3">

@@ -14,7 +14,7 @@ export default async function More() {
     { href: "/activity", icon: "list", title: "Recent activity", sub: "Visits, calls, letters and notes by the team" },
     { href: "/import", icon: "upload", title: "Import a list", sub: "Excel or CSV — each file becomes a list" },
     { href: "/settings", icon: "edit", title: "My signature & WhatsApp message", sub: me.signatureDataUrl ? "Signature set" : "No signature yet" },
-    { href: "/directory", icon: "shield", title: "Registration check", sub: "Region directory and live CBA checks" },
+    { href: "/directory", icon: "shield", title: "EOBI directory", sub: "Is it registered? Kept up to date from CBA" },
     { href: "/finder", icon: "radar", title: "Lead Finder", sub: "Find new businesses on Google Maps" },
     { href: "/notices", icon: "doc", title: "Notice batches", sub: "Reprint, download register, cancel a batch" },
     ...(me.role === "admin" ? [{ href: "/admin", icon: "settings", title: "Admin", sub: "Office letterhead, beats, invite officers" }] : []),

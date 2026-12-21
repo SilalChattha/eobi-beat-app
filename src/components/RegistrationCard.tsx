@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { decideCbaAction } from "@/app/directory/actions";
 import { MatchRow, VERDICT } from "./DirectoryTools";
 import { CbaResultView, useLiveChecks, type CbaResult } from "./LiveChecks";
 import { Icon } from "./Icon";
@@ -11,15 +12,23 @@ import { useLocalMode } from "@/lib/local/mode";
 type Match = Parameters<typeof MatchRow>[0]["m"];
 
 /**
- * Is this business already registered? Instantly from the region directory, and (when asked) live from CBA
- * through the office PC. Matches here are a guide: the officer confirms.
+ * Is this business already registered? Instantly from the EOBI directory (kept up to date from CBA by the office
+ * PC), and live from CBA when asked. When the helper has matched this business to a CBA employer, the officer
+ * confirms it here. Matches are a guide: the officer decides.
  */
-export function RegistrationCard({ lead, lastCheck, cbaOnline }: {
+export type CbaFlag = { mainCode: string; subCode: string; name: string; region: string; cbaStatus: string; score: number; state: string; foundAt: string;
+  address: string | null; city: string | null; ips: number | null; regDate: string | null };
+
+export function RegistrationCard({ lead, lastCheck, cbaOnline, flag }: {
   lead: { id: number; name: string; address: string; eobiNo: string };
   lastCheck: { id: number; status: string; result: CbaResult | null; doneAt: string | null } | null;
   cbaOnline: boolean;
+  flag?: CbaFlag | null;
 }) {
-  const [dir, setDir] = useState<{ matches: Match[]; searched: boolean; updated: string | null } | null>(null);
+  const [decided, setDecided] = useState<"" | "yes" | "no">("");
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const [dir, setDir] = useState<{ matches: Match[]; searched: boolean; updated: string | null; local?: boolean } | null>(null);
   const [more, setMore] = useState(false);
   const localMode = useLocalMode();
   const { checks, ask } = useLiveChecks(lastCheck && (lastCheck.status === "queued" || lastCheck.status === "running") ? [lastCheck.id] : []);
@@ -35,15 +44,32 @@ export function RegistrationCard({ lead, lastCheck, cbaOnline }: {
     <div className="card flex flex-col gap-2.5 p-3.5">
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-2 text-[15px] font-semibold"><Icon name="shield" size={17} className="text-brand" />Registration</span>
-        {dir?.updated ? <span className="text-[11px] text-muted">Directory of {niceDate(String(dir.updated).slice(0, 10))}</span> : null}
+        {dir?.updated ? <span className="text-[11px] text-muted">EOBI directory, {niceDate(String(dir.updated).slice(0, 10))}</span> : null}
       </div>
+      {flag && !decided && !localMode ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-[#BFE3CB] bg-[#F1FAF4] p-3">
+          <span className="text-[13px] font-semibold text-[#0B5A33]">Found in CBA: is this the same business?</span>
+          <span className="text-[12px] leading-snug text-soft">
+            <b className="text-ink">{flag.name}</b> · code <b className="text-ink">{flag.mainCode}{flag.subCode ? `/${flag.subCode}` : ""}</b>{flag.region ? ` · ${flag.region}` : ""}
+            {flag.cbaStatus ? ` · ${flag.cbaStatus}` : ""}{flag.ips != null ? ` · ${flag.ips} IPs` : ""}{flag.regDate ? ` · since ${flag.regDate}` : ""}
+            {flag.address || flag.city ? <span className="block text-muted">{[flag.address, flag.city].filter(Boolean).join(", ")}</span> : null}
+          </span>
+          <div className="flex gap-2">
+            <button disabled={pending} onClick={() => start(async () => { const r = await decideCbaAction(lead.id, true); if (!("error" in r && r.error)) { setDecided("yes"); router.refresh(); } })}
+              className="btn btn-primary min-h-9 flex-1 px-3 text-[13px]">Yes, mark Registered</button>
+            <button disabled={pending} onClick={() => start(async () => { const r = await decideCbaAction(lead.id, false); if (!("error" in r && r.error)) setDecided("no"); })}
+              className="btn btn-ghost min-h-9 flex-1 px-3 text-[13px]">Not this one</button>
+          </div>
+        </div>
+      ) : decided ? <p className="text-[12px] text-muted">{decided === "yes" ? "Marked Registered." : "Noted: not this employer."}</p> : null}
       {!dir ? <p className="text-[13px] text-muted">Checking the directory…</p>
-        : !dir.searched ? <p className="text-[13px] text-muted">No region directory yet. <Link href="/directory" className="font-semibold text-brand">Upload it</Link> to check businesses instantly.</p>
+        : !dir.searched ? <p className="text-[13px] text-muted">The EOBI directory isn&apos;t filled yet. It fills itself from CBA once the office PC helper is connected to the CBA database.</p>
         : (
           <>
             <div className={`rounded-xl px-3 py-2 text-[13px] font-semibold ${!top ? "bg-[#FFF1EF] text-[#9A2A1C]" : VERDICT[top.verdict].cls}`}>
-              {!top ? "Not in the directory: likely unregistered" : top.verdict === "match" ? "In the directory: probably registered" : top.verdict === "possible" ? "A similar name is in the directory: check it" : "Only loosely similar names in the directory"}
+              {!top ? "Not in the EOBI directory: likely unregistered" : top.verdict === "match" ? "In the EOBI directory: probably registered" : top.verdict === "possible" ? "A similar name is in the EOBI directory: check it" : "Only loosely similar names in the EOBI directory"}
             </div>
+            {dir.local ? <p className="text-[12px] text-muted">No signal: checked the copy on this phone (our regions only).</p> : null}
             {dir.matches.length ? (
               <div className="overflow-hidden rounded-xl border border-line">
                 {(more ? dir.matches : dir.matches.slice(0, 2)).map((m) => <MatchRow key={m.id} m={m} />)}

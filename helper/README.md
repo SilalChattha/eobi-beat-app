@@ -1,6 +1,7 @@
 # Beat App helper (office PC)
 
-Runs **Lead Finder** searches (Google Maps) and **live CBA checks** for the Beat App. It is the
+Runs **Lead Finder** searches (Google Maps) and **live CBA checks** for the Beat App, and keeps the app's
+**EOBI directory** up to date from CBA's database. It is the
 EOBI Lead Finder's code driven from the app, so searches start, pause, resume and stop from the app.
 
 ## Set up (once per PC)
@@ -35,3 +36,34 @@ The helper searches each building's name on Google Maps the way a person would, 
 name matches the building, and sends back its position; every business in that building is then placed.
 It resumes where it stopped. To get it, update this folder on the office PC (git pull) and restart
 start_helper.bat. Older helpers are not given these searches.
+
+## EOBI directory from CBA's database (helper 1.2+)
+
+The helper keeps the app's EOBI directory (every employer registered with EOBI) in step with CBA. Whenever
+this PC is on the EOBI network it reads CBA's database every 30 minutes, keeps a copy on this PC, and sends
+the app only what changed. Then it looks for every business on our lists in that copy and flags the ones it
+finds registered (the app shows them under "Found in CBA" for an officer to confirm). Live CBA checks and
+Lead Finder's CBA step are answered from the copy, instantly.
+
+Set it up once on the office PC:
+
+1. `git pull` in this folder (or copy the new `helper` folder over the old one).
+2. Run `start_helper.bat --db` and paste CBA's **read-only** connection string when asked, e.g.
+   `user/password@host:1521/service` or `jdbc:oracle:thin:@host:1521:SID` (it asks for the user and password
+   if the string doesn't include them). Typing is hidden.
+   The connection is saved in `data\cba_db.json` with the password encrypted by Windows for this Windows
+   user; it is never sent to the app.
+3. It finds the employers table by itself, shows which columns it will use, reads the employers once and
+   shows a few examples. If they look wrong, send `data\cba_schema.txt` (table and column names only, no data)
+   to have `data\cba_map.json` corrected.
+4. Say yes to "Start the helper by itself whenever Windows starts". It then starts minimised at sign-in;
+   `start_helper.bat --autostart off` stops that.
+
+Then start the helper as usual. `start_helper.bat --sync-now` reads CBA once and updates the app right away.
+Its messages also go to `data\helper.log`.
+
+If CBA's database is an older Oracle version the helper says so: download "Instant Client Basic" for
+Windows x64 from oracle.com, unzip it into `data\instantclient`, and run `start_helper.bat --db` again.
+
+Which CBA regions are "ours" (kept with addresses, and saved on phones for checking with no signal) is set in
+the app: EOBI directory → Our regions. Other regions keep names and codes only.

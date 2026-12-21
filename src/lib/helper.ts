@@ -11,7 +11,7 @@ import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 
 const { helpers, finderJobs: jobs, finderResults: results, cbaChecks: checks } = schema;
-export const HELPER_VERSION = "1.0";
+export const HELPER_VERSION = "1.2";
 /** a helper that hasn't been heard from for this long is offline; its running job can be picked up by another */
 export const ONLINE_MS = 90_000;
 

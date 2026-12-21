@@ -202,8 +202,8 @@ function LocalDirectory() {
   useEffect(() => { void directoryOnPhone().then(setHas); }, []);
   return (
     <div className="flex flex-col gap-3 px-4 pt-4 lg:px-0">
-      <h1 className="font-display text-2xl font-semibold">Registration check</h1>
-      {has === false ? <p className="card p-4 text-[13px] text-soft">The region directory isn&apos;t on this phone yet. It downloads by itself the next time there&apos;s a good connection.</p> : null}
+      <h1 className="font-display text-2xl font-semibold">EOBI directory</h1>
+      {has === false ? <p className="card p-4 text-[13px] text-soft">The EOBI directory isn&apos;t on this phone yet. It downloads by itself the next time there&apos;s a good connection.</p> : null}
       <DirectoryCheck hasDirectory={!!has} />
     </div>
   );

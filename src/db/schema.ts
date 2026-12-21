@@ -1,5 +1,5 @@
 import {
-  pgTable, serial, text, integer, boolean, timestamp, date, jsonb, primaryKey, index, uniqueIndex, doublePrecision,
+  pgTable, serial, text, integer, boolean, timestamp, date, jsonb, primaryKey, index, uniqueIndex, doublePrecision, bigint, real,
 } from "drizzle-orm/pg-core";
 
 /** A regional office: its letterhead, letter wording and the shared dispatch serial. */
@@ -13,6 +13,8 @@ export const offices = pgTable("offices", {
   nextRef: integer("next_ref").notNull().default(1),
   templateSet: text("template_set").notNull().default("lahore"), // lahore | karimabad
   signatoryDefault: text("signatory_default").notNull().default("REGIONAL HEAD"),
+  /** CBA region names that belong to this office (the EOBI directory keeps full details for these) */
+  cbaRegions: jsonb("cba_regions").$type<string[]>().notNull().default([]),
 });
 
 export const users = pgTable("users", {
@@ -193,33 +195,70 @@ export const notices = pgTable("notices", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("notices_lead_idx").on(t.leadId)]);
 
-// ---------------------------------------------------------------- region directory (registered employers)
+// ---------------------------------------------------------------- EOBI directory (registered employers, from CBA)
 
-/** One upload of a region's directory. The latest "active" one per region is what checks use. */
-export const directoryImports = pgTable("directory_imports", {
+/**
+ * Every employer registered with EOBI, kept in step with the CBA database by the office PC helper.
+ * One row per main + sub code. `seq` goes up on every change, so phones fetch only what changed.
+ * Address and other details are kept only for our regions (`ours`).
+ */
+export const eobiEmployers = pgTable("eobi_employers", {
   id: serial("id").primaryKey(),
-  officeId: integer("office_id").notNull().references(() => offices.id),
-  userId: integer("user_id").references(() => users.id),
-  fileName: text("file_name").notNull().default(""),
-  status: text("status").notNull().default("pending"), // pending | active | old
-  total: integer("total").notNull().default(0),
-  added: integer("added").notNull().default(0),
-  removed: integer("removed").notNull().default(0),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index("dir_imports_office_idx").on(t.officeId)]);
-
-export const directoryEntries = pgTable("directory_entries", {
-  id: serial("id").primaryKey(),
-  importId: integer("import_id").notNull().references(() => directoryImports.id, { onDelete: "cascade" }),
+  mainCode: text("main_code").notNull(),
+  subCode: text("sub_code").notNull().default(""),
   name: text("name").notNull(),
   nameKey: text("name_key").notNull().default(""), // lower-case letters/digits only, for searching
-  mainCode: text("main_code").notNull().default(""),
-  subCode: text("sub_code").notNull().default(""),
-  address: text("address").notNull().default(""),
+  region: text("region").notNull().default(""),
   city: text("city").notNull().default(""),
+  address: text("address").notNull().default(""),
+  status: text("status").notNull().default(""),
+  regDate: text("reg_date").notNull().default(""),
   ips: integer("ips"),
   extra: jsonb("extra").$type<Record<string, string>>().notNull().default({}),
-}, (t) => [index("dir_entries_import_idx").on(t.importId)]);
+  ours: boolean("ours").notNull().default(false),
+  removed: boolean("removed").notNull().default(false),
+  hash: text("hash").notNull().default(""),
+  seq: bigint("seq", { mode: "number" }).notNull().default(0),
+  seenSync: integer("seen_sync"),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("eobi_emp_code").on(t.mainCode, t.subCode),
+  index("eobi_emp_seq").on(t.seq),
+  index("eobi_emp_region").on(t.region),
+]);
+
+/** One pass of the helper over the CBA database: when, from which PC, and what changed. */
+export const eobiSyncs = pgTable("eobi_syncs", {
+  id: serial("id").primaryKey(),
+  helperId: integer("helper_id").references(() => helpers.id),
+  full: boolean("full").notNull().default(false),
+  status: text("status").notNull().default("running"), // running | done | error
+  total: integer("total").notNull().default(0),
+  added: integer("added").notNull().default(0),
+  changed: integer("changed").notNull().default(0),
+  removed: integer("removed").notNull().default(0),
+  message: text("message").notNull().default(""),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
+/** A business on our lists that the helper found registered in CBA, waiting for the officer to confirm. */
+export const leadCba = pgTable("lead_cba", {
+  leadId: integer("lead_id").primaryKey().references(() => leads.id, { onDelete: "cascade" }),
+  employerId: integer("employer_id").references(() => eobiEmployers.id, { onDelete: "set null" }),
+  mainCode: text("main_code").notNull(),
+  subCode: text("sub_code").notNull().default(""),
+  name: text("name").notNull(),
+  region: text("region").notNull().default(""),
+  status: text("status").notNull().default(""),
+  score: real("score").notNull().default(0),
+  addr: real("addr").notNull().default(0),
+  state: text("state").notNull().default("new"), // new | confirmed | dismissed
+  foundAt: timestamp("found_at", { withTimezone: true }).notNull().defaultNow(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decidedBy: integer("decided_by").references(() => users.id),
+}, (t) => [index("lead_cba_state").on(t.state)]);
 
 // ---------------------------------------------------------------- office PC helper
 

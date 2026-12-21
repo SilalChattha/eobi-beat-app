@@ -19,7 +19,7 @@ export default async function FinderJobPage({ params }: { params: Promise<{ id: 
   const [raw] = await db.select({ createdBy: schema.finderJobs.createdBy, log: schema.finderJobs.log }).from(schema.finderJobs).where(eq(schema.finderJobs.id, Number(id)));
   if (!j || (raw.createdBy !== me.id && me.role !== "admin")) notFound();
   const rows = await db.select().from(schema.finderResults).where(eq(schema.finderResults.jobId, j.id)).orderBy(asc(schema.finderResults.name));
-  // businesses CBA hasn't been asked about yet: check them against the region directory meanwhile
+  // businesses CBA hasn't been asked about yet: check them against the EOBI directory meanwhile
   const unchecked = rows.filter((r) => !r.rejected && !r.cbaStatus).slice(0, 150);
   const dir = new Map<number, { verdict: string; name: string; code: string }>();
   for (const r of unchecked) {

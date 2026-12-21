@@ -23,6 +23,8 @@ export type TodayModel = {
   week: Record<"visits" | "contacts" | "letters", [number, number]>;
   due: DueRow[];
   noticeDue: number;
+  /** businesses on my lists the office PC found registered in CBA, waiting for me to confirm */
+  cbaFound?: number;
   unseen: number; unseenSummary: { name: string; n: number }[];
   mentions: { id: number; leadId: number; leadName: string; by: string | null; note: string }[];
   starred: { id: number; name: string; status: string; where: string }[];
@@ -103,7 +105,7 @@ export function TodayView({ m, initialTab = "" }: { m: TodayModel; initialTab?: 
       </section>
 
       {/* only when there's something to say */}
-      {m.mentions.length || m.unseen || m.noticeDue ? (
+      {m.mentions.length || m.unseen || m.noticeDue || m.cbaFound ? (
         <section className="flex flex-col gap-2">
           {m.mentions.map((x) => (
             <Link key={x.id} href={`/leads/${x.leadId}`} className="flex items-center gap-3 rounded-2xl border border-[#DDD3F7] bg-[#F7F4FE] px-3.5 py-3">
@@ -122,6 +124,16 @@ export function TodayView({ m, initialTab = "" }: { m: TodayModel; initialTab?: 
                 <span className="block truncate text-[12px] text-soft">{m.unseenSummary.length ? m.unseenSummary.map((s) => `${cap(s.name.split(" ")[0])} updated ${s.n}`).join(" · ") : `${m.unseen} businesses have new activity`}</span>
               </span>
               <Icon name="chevron" size={16} className="-rotate-90 text-muted" />
+            </Link>
+          ) : null}
+          {m.cbaFound ? (
+            <Link href="/directory#found" className="flex items-center gap-3 rounded-2xl border border-[#BFE3CB] bg-[#F1FAF4] px-3.5 py-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0B5A33] text-white"><Icon name="shield" size={17} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-semibold">{m.cbaFound} found registered in CBA</span>
+                <span className="block truncate text-[12px] text-soft">Businesses on your lists: confirm each one</span>
+              </span>
+              <span className="shrink-0 text-[13px] font-semibold text-[#0B5A33]">Check</span>
             </Link>
           ) : null}
           {m.noticeDue ? (

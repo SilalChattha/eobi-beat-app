@@ -48,7 +48,7 @@ export function Sidebar({ me }: { me: { name: string; email: string; color: stri
     [
       { href: "/", label: "Today", icon: "home" },
       { href: "/leads", label: "Leads", icon: "list" },
-      { href: "/directory", label: "Registration check", icon: "shield" },
+      { href: "/directory", label: "EOBI directory", icon: "shield" },
       { href: "/finder", label: "Lead Finder", icon: "radar" },
       { href: "/notices", label: "Notices", icon: "doc" },
     ],

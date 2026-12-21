@@ -3,7 +3,7 @@ import { Icon } from "../Icon";
 const FEATURES: { icon: string; title: string; sub: string }[] = [
   { icon: "pin", title: "Plan the day's visits", sub: "Building by building, floor by floor" },
   { icon: "doc", title: "Issue notices in bulk", sub: "Signed letters, sent on WhatsApp" },
-  { icon: "shield", title: "Check registration", sub: "Region directory and live CBA" },
+  { icon: "shield", title: "Check registration", sub: "EOBI directory, kept up to date from CBA" },
 ];
 
 /**

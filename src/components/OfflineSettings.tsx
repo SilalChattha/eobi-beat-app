@@ -17,7 +17,7 @@ export function OfflineSettings() {
     const db = await localDb(); const m = await getMeta();
     const [leads, notices, dir, offices] = await Promise.all([db.count("leads"), db.count("notices"), db.count("dir"), db.getAll("offices")]);
     const est = await navigator.storage?.estimate?.().catch(() => null);
-    setInfo({ leads, notices, dir, dirTotal: m.directories.reduce((a, d) => a + d.total, 0), mb: est?.usage ? est.usage / 1e6 : null, held: m.held, offices });
+    setInfo({ leads, notices, dir, dirTotal: m.directories.find((d) => d.id === 1)?.total ?? 0, mb: est?.usage ? est.usage / 1e6 : null, held: m.held, offices });
   };
   useEffect(() => {
     void load();
@@ -55,7 +55,7 @@ export function OfflineSettings() {
           <div className="grid grid-cols-3 gap-2 text-center">
             <Stat n={info.leads.toLocaleString()} l="businesses" />
             <Stat n={info.notices.toLocaleString()} l="letters" />
-            <Stat n={info.dirTotal ? `${Math.round((info.dir / info.dirTotal) * 100)}%` : "—"} l={info.dirTotal ? `directory (${info.dir.toLocaleString()})` : "no directory"} />
+            <Stat n={info.dirTotal ? `${Math.min(100, Math.round((info.dir / info.dirTotal) * 100))}%` : "—"} l={info.dirTotal ? `EOBI directory (${info.dir.toLocaleString()})` : "no EOBI directory yet"} />
           </div>
         ) : null}
         <p className="text-[12px] text-muted">{s.lastSync ? `Last synced ${timeAgo(s.lastSync)}` : "Not synced yet"}{info?.mb ? ` · ${info.mb.toFixed(1)} MB on this phone` : ""}{s.waiting ? ` · ${s.waiting} waiting` : ""}</p>

@@ -35,9 +35,10 @@ export type LMe = {
   signatoryLine: string; showFooter: boolean; footerName: string; footerCell: string; waMessage: string | null; pinHash: string | null;
 };
 export type LHeld = { id: number; officeId: number; first: number; last: number; used: number[]; at: string };
-export type LDirectory = { id: number; officeId: number; total: number; createdAt: string };
-/** [id, name, mainCode, subCode, address, city, ips, importId] */
-export type LDirRow = [number, string, string, string, string, string, number | null, number];
+/** The EOBI directory on the phone (our regions): id 1, its latest change (seq) and when CBA was last read */
+export type LDirectory = { id: number; officeId: number; total: number; seq: number; createdAt: string };
+/** [id, name, mainCode, subCode, address, city, ips, seq, region, status] */
+export type LDirRow = [number, string, string, string, string, string, number | null, number, string, string];
 
 export type OpStatus = "waiting" | "failed";
 export type LOp = { id: string; seq: number; kind: string; at: string; data: Record<string, unknown>; status: OpStatus; error?: string; tries: number; label: string; leadId?: number };
@@ -48,7 +49,7 @@ export type Meta = {
   userId: number | null;
   held: LHeld[];
   directories: LDirectory[];
-  /** directory imports fully on the phone, with how far a download got */
+  /** the directory on the phone: rows held (dirDone) and the last change downloaded (dirAfter), by directory id */
   dirDone: Record<number, number>;
   dirAfter: Record<number, number>;
   lastSync: string | null;

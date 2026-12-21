@@ -158,15 +158,18 @@ async function countPositive(store: "leads" | "notices") {
 
 /* ------------------------------------------------------------------ directory */
 
+/**
+ * The EOBI directory (our regions): the first time everything, then only what changed since the last change
+ * downloaded. Rows that left our regions or were removed come as [id, null…] and are dropped.
+ */
 async function syncDirectories(): Promise<boolean> {
   const meta = await getMeta();
   const db = await localDb();
-  const active = new Set(meta.directories.map((d) => d.id));
-  // drop directories that were replaced by a newer upload
   const done = { ...meta.dirDone }, after = { ...meta.dirAfter };
+  // rows from the old uploaded region directories (any other id) are dropped
   for (const idStr of Object.keys({ ...done, ...after })) {
     const id = Number(idStr);
-    if (active.has(id)) continue;
+    if (id === 1) continue;
     const tx = db.transaction("dir", "readwrite");
     let cur = await tx.store.index("imp").openCursor(IDBKeyRange.only(id));
     while (cur) { await cur.delete(); cur = await cur.continue(); }
@@ -174,21 +177,31 @@ async function syncDirectories(): Promise<boolean> {
     delete done[id]; delete after[id];
   }
   await setMeta({ dirDone: done, dirAfter: after });
-  for (const d of meta.directories) {
-    if (done[d.id]) continue;
-    let last = after[d.id] ?? 0, got = await db.countFromIndex("dir", "imp", d.id);
-    for (;;) {
-      setSync({ progress: `Directory ${got.toLocaleString()} of ${d.total.toLocaleString()}` });
-      let res: Response;
-      try { res = await fetchT(`/api/sync/directory?id=${d.id}&after=${last}&limit=${PAGE}`, {}, 60000); } catch { setSync({ progress: "" }); return false; }
-      if (!res.ok) { setSync({ progress: "" }); return false; }
-      const { rows } = (await res.json()) as { rows: [number, string, string, string, string, string, number | null][] };
-      const tx = db.transaction("dir", "readwrite");
-      for (const r of rows) void tx.store.put({ id: r[0], imp: d.id, r: [...r, d.id] as never });
-      await tx.done;
-      if (rows.length) { last = rows[rows.length - 1][0]; got += rows.length; after[d.id] = last; await setMeta({ dirAfter: after }); }
-      if (rows.length < PAGE) { done[d.id] = got; await setMeta({ dirDone: done }); break; }
+  const d = meta.directories.find((x) => x.id === 1);
+  if (!d) { setSync({ progress: "" }); return true; }
+  let last = after[1] ?? 0;
+  if (last >= d.seq) { setSync({ progress: "" }); return true; }
+  const fresh = last === 0;
+  let got = await db.countFromIndex("dir", "imp", 1);
+  for (;;) {
+    setSync({ progress: fresh ? `EOBI directory ${got.toLocaleString()} of ${d.total.toLocaleString()}` : "Updating the EOBI directory" });
+    let res: Response;
+    try { res = await fetchT(`/api/sync/directory?after=${last}&limit=${PAGE}`, {}, 60000); } catch { setSync({ progress: "" }); return false; }
+    if (!res.ok) { setSync({ progress: "" }); return false; }
+    const { rows } = (await res.json()) as { rows: (string | number | null)[][] };
+    const tx = db.transaction("dir", "readwrite");
+    for (const r of rows) {
+      if (r[1] === null) void tx.store.delete(Number(r[0]));
+      else void tx.store.put({ id: Number(r[0]), imp: 1, r: [Number(r[0]), String(r[1]), String(r[2] ?? ""), String(r[3] ?? ""), String(r[4] ?? ""), String(r[5] ?? ""),
+        r[6] == null ? null : Number(r[6]), Number(r[7]), String(r[8] ?? ""), String(r[9] ?? "")] });
     }
+    await tx.done;
+    if (rows.length) last = Math.max(last, Number(rows[rows.length - 1][7]));
+    if (rows.length < PAGE) last = Math.max(last, d.seq);
+    got = await db.countFromIndex("dir", "imp", 1);
+    after[1] = last; done[1] = got;
+    await setMeta({ dirAfter: after, dirDone: done });
+    if (rows.length < PAGE) break;
   }
   setSync({ progress: "" });
   return true;

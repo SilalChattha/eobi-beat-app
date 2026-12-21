@@ -7,6 +7,7 @@ import { Shell } from "@/components/AppShell";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { floorLabel, placeList } from "@/lib/places";
+import { flagFor } from "@/lib/eobi";
 import { helperStatus } from "@/lib/helper";
 import { desc } from "drizzle-orm";
 
@@ -46,6 +47,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const [lastCheck] = await db.select({ id: schema.cbaChecks.id, status: schema.cbaChecks.status, result: schema.cbaChecks.result, doneAt: schema.cbaChecks.doneAt })
     .from(schema.cbaChecks).where(eq(schema.cbaChecks.leadId, f.lead.id)).orderBy(desc(schema.cbaChecks.id)).limit(1);
   const cbaOnline = (await helperStatus()).cbaOnline;
+  const flag = await flagFor(f.lead.id);
   // which letters were issued signed / with an area officer (letters recorded from paper have neither)
   const batchIds = [...new Set(f.notices.map((n) => n.batchId).filter((x): x is number => !!x))];
   const batches = new Map((batchIds.length ? await db.select({ id: schema.noticeBatches.id, signedBy: schema.noticeBatches.signedBy, officerName: schema.noticeBatches.officerName })
@@ -78,6 +80,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       nearby={nearby}
       lastCheck={lastCheck ? { ...lastCheck, doneAt: lastCheck.doneAt?.toISOString() ?? null, result: lastCheck.result as never } : null}
       cbaOnline={cbaOnline}
+      cbaFlag={flag && flag.state === "new" ? { ...flag, foundAt: flag.foundAt.toISOString() } : null}
     />
     </Shell>
   );

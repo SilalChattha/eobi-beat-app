@@ -10,9 +10,16 @@ read, each CBA lookup) the helper sends its checkpoint and new results to the ap
 whether to carry on, pause or stop. If this PC is switched off mid-search, any connected helper carries on
 from the last checkpoint.
 
-  python beat_helper.py            run (asks for the app address and connection code the first time)
-  python beat_helper.py --setup    enter a new address / connection code
-  python beat_helper.py --show     show the browser window (to solve a Google robot check)
+When the CBA database is set up on this PC (--db), it also keeps the app's EOBI directory in step with CBA:
+whenever this PC is on the EOBI network it reads every registered employer, sends the app only what changed,
+and flags businesses on our lists that it finds registered (see cba_db.py). Live CBA checks are then answered
+from this PC's copy, instantly.
+
+  python beat_helper.py                  run (asks for the app address and connection code the first time)
+  python beat_helper.py --setup          enter a new address / connection code
+  python beat_helper.py --db             connect to the CBA database (read-only connection string)
+  python beat_helper.py --autostart on   start the helper by itself when Windows starts (off to stop)
+  python beat_helper.py --show           show the browser window (to solve a Google robot check)
 """
 import argparse
 import json
@@ -27,18 +34,21 @@ from datetime import datetime
 
 import requests
 
+import cba_db
 from leadfinder import cba as cbamod
 from leadfinder import geo, sectors as sect, sizing
 from leadfinder.maps import MODES, Blocked, MapsReader, Stopped
 
-VERSION = "1.1"
+VERSION = "1.2"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "data")
 CONFIG = os.path.join(DATA, "helper.json")
 PROFILE = os.path.join(DATA, "browser_profile")
 PLACE_CACHE = os.path.join(DATA, "place_cache.json")
 ALIASES = os.path.join(DATA, "aliases.json")
+LOG_FILE = os.path.join(DATA, "helper.log")
 IDLE_WAIT = 15        # seconds between asking for work when there is none
+SYNC_EVERY = 30 * 60  # seconds between reading CBA's database for changes (cba_db.json "every_minutes" overrides)
 REPORT_EVERY = 3      # at most one progress report per this many seconds (a checkpoint is always sent per map tile)
 
 LOCAL = {"pause": False}  # Ctrl+C asks the running search to pause
@@ -48,8 +58,20 @@ def now():
     return datetime.now().strftime("%H:%M:%S")
 
 
+_log_lock = threading.Lock()
+
+
 def say(msg):
-    print(f"{now()} {msg}", flush=True)
+    line = f"{now()} {msg}"
+    print(line, flush=True)
+    try:  # a log file too, since the window may be minimised when the helper starts with Windows
+        with _log_lock:
+            if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > 2_000_000:
+                os.replace(LOG_FILE, LOG_FILE + ".old")
+            with open(LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(f"{datetime.now():%Y-%m-%d} {line}\n")
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------------------------------------- app connection
@@ -87,10 +109,144 @@ _cba = {"ok": None, "t": 0}
 
 
 def cba_reachable(force=False):
+    """CBA can be checked from here: its database is set up and reachable, or its intranet pages are."""
     if force or _cba["ok"] is None or time.time() - _cba["t"] > 120:
-        _cba["ok"] = cbamod.CBA(log=lambda *_: None).reachable()
+        _cba["ok"] = cba_db.reachable() or cbamod.CBA(log=lambda *_: None).reachable()
         _cba["t"] = time.time()
     return _cba["ok"]
+
+
+# ---------------------------------------------------------------------------------------------- EOBI directory (CBA database)
+DIR = {"cache": None, "finder": None, "lock": threading.Lock(), "last": "", "busy": False}
+
+
+def dir_cache():
+    if DIR["cache"] is None:
+        DIR["cache"] = cba_db.Cache()
+    return DIR["cache"]
+
+
+def dir_finder():
+    """The matcher over this PC's copy of the directory, or None if there's no recent copy."""
+    with DIR["lock"]:
+        c = dir_cache()
+        if not c.usable():
+            return None
+        if DIR["finder"] is None:
+            DIR["finder"] = cba_db.Finder(c, any_matcher())
+        return DIR["finder"]
+
+
+def lookup(matcher, name, address, conn=None):
+    """A CBA check: from this PC's copy of the directory when there is one, otherwise CBA's intranet pages."""
+    f = dir_finder()
+    if f is not None:
+        return cba_db.check_local(f, name, address, dir_cache().meta("read_at", ""), matcher=matcher)
+    return cbamod.check(conn or cbamod.CBA(log=say), matcher or any_matcher(), name, address)
+
+
+def sync_directory(app, log=say):
+    """Read CBA's database, send the app what changed (everything when the app needs a full pass), then flag
+    businesses on our lists that are registered. Returns a short summary."""
+    c = dir_cache()
+    t0 = time.time()
+    rows = cba_db.read_all(log=log)
+    read_s = time.time() - t0
+    keys = {(r["mainCode"], r["subCode"]) for r in rows}
+    old = c.hashes()
+    b = app.post("/api/helper/eobi", {"action": "begin", "total": len(rows), "known": c.meta("last_sync")})
+    sid, full = b["syncId"], b["full"]
+    try:
+        send = rows if full else [r for r in rows if old.get((r["mainCode"], r["subCode"])) != r["hash"]]
+        gone = [] if full else [{"mainCode": m, "subCode": s} for (m, s) in old if (m, s) not in keys]
+        if full:
+            log(f"EOBI directory: sending all {len(rows):,} employers (full pass)")
+        for i in range(0, len(send), 2000):
+            app.post("/api/helper/eobi", {"action": "rows", "syncId": sid, "rows": send[i:i + 2000]})
+            if full and len(send) > 2000:
+                log(f"   {min(i + 2000, len(send)):,} of {len(send):,}")
+        for i in range(0, len(gone), 5000):
+            app.post("/api/helper/eobi", {"action": "remove", "syncId": sid, "keys": gone[i:i + 5000]})
+        app.post("/api/helper/eobi", {"action": "finish", "syncId": sid, "message": f"read {len(rows):,} from CBA in {read_s:.0f} s"})
+    except Exception as e:
+        try:
+            app.post("/api/helper/eobi", {"action": "fail", "syncId": sid, "message": f"{type(e).__name__}: {e}"[:250]}, tries=1)
+        except Exception:
+            pass
+        raise
+    with DIR["lock"]:
+        c.replace(rows)
+        c.set_meta("last_sync", sid)
+        c.set_meta("read_at", datetime.now().isoformat(timespec="seconds"))
+        DIR["finder"] = None
+    changed = len(send) if not full else None
+    summary = f"{len(rows):,} employers; " + ("full pass" if full else f"{changed:,} new or changed, {len(gone):,} gone")
+    flagged = match_leads(app, log, force=full or bool(send) or bool(gone))
+    return summary + (f"; {flagged}" if flagged else "")
+
+
+def match_leads(app, log=say, force=False):
+    """Look for every business on our lists in this PC's copy; send the app the full list of matches."""
+    f = dir_finder()
+    if f is None:
+        return ""
+    c = dir_cache()
+    L = app.post("/api/helper/eobi", {"action": "leads"})
+    if not force and L.get("version") == c.meta("leads_version"):
+        return ""
+    no = {}
+    for d in L.get("dismissed", []):
+        no.setdefault(d["leadId"], set()).add(d["key"])
+    flags = []
+    for lead in L.get("leads", []):
+        try:
+            found = f.best(lead["name"], lead.get("address", ""), code=lead.get("eobiNo", ""), limit=3)
+        except Exception:
+            continue
+        found = [r for r in found if cba_db.strong(r) and f"{r['main']}/{r['sub']}" not in no.get(lead["id"], set())]
+        if found:
+            r = found[0]
+            flags.append({"leadId": lead["id"], "mainCode": r["main"], "subCode": r["sub"], "score": r["score"], "addr": r["addr"]})
+    res = app.post("/api/helper/eobi", {"action": "flags", "flags": flags})
+    c.set_meta("leads_version", L.get("version"))
+    return f"{len(flags)} of {len(L.get('leads', []))} businesses on our lists found registered" + (f" ({res.get('added')} new)" if res.get("added") else "")
+
+
+def directory_loop(cfg, stop):
+    """In the background: read CBA's database now and then every half hour, whenever this PC can reach it."""
+    app = App(cfg["url"], cfg["token"])
+    every = SYNC_EVERY
+    try:
+        every = max(5, int(cba_db.load_config().get("every_minutes", SYNC_EVERY // 60))) * 60
+    except Exception:
+        pass
+    said_off = False
+    while not stop.is_set():
+        if cba_db.reachable():
+            said_off = False
+            DIR["busy"] = True
+            try:
+                say("EOBI directory: reading CBA's database for changes ...")
+                say(f"EOBI directory: {sync_directory(app)}")
+            except NotConnected:
+                return
+            except Exception as e:
+                say(f"EOBI directory: problem ({type(e).__name__}: {e}). Trying again later.")
+            finally:
+                DIR["busy"] = False
+        elif not said_off:
+            say("EOBI directory: CBA's database isn't reachable (not on the EOBI network?). Checking again later.")
+            said_off = True
+        # between full reads, pick up new businesses on our lists every few minutes
+        for _ in range(every // 300):
+            if stop.wait(300):
+                return
+            try:
+                r = match_leads(app)
+                if r:
+                    say(f"EOBI directory: {r}")
+            except Exception:
+                pass
 
 
 def aliases():
@@ -108,7 +264,7 @@ def any_matcher():
 def do_check(app, c):
     say(f"CBA check: {c['name']}")
     try:
-        res = cbamod.check(cbamod.CBA(log=say), any_matcher(), c["name"], c.get("address", ""))
+        res = lookup(None, c["name"], c.get("address", ""))
         app.post(f"/api/helper/checks/{c['id']}", {"status": "done", "result": res})
         say(f"   -> {res['status']}")
     except Exception as e:  # CBA hiccup: report it; the officer can ask again
@@ -329,12 +485,12 @@ class Search:
         """True when done; False when CBA can't be reached (the app keeps it waiting for the EOBI network)."""
         if not self.p.get("cba", True):
             return True
-        if not cba_reachable(force=True):
+        if dir_finder() is None and not cba_reachable(force=True):
             self.cba_pending = True
             self.log("CBA isn't reachable from this PC (not on the EOBI network). The check will run when a helper on the network is on.")
             return False
         self.cba_pending = False
-        conn = cbamod.CBA(log=self.log)
+        conn = None if dir_finder() is not None else cbamod.CBA(log=self.log)
         al = aliases()
         matchers = {k: cbamod.Matcher(sect.get(k)["generic"], al) for k in self.p["sectors"]}
         todo = [p for p in self.places.values() if not p.get("rejected") and "cba" not in p]
@@ -342,7 +498,7 @@ class Search:
         for i, pl in enumerate(todo, 1):
             self.check()
             try:
-                pl["cba"] = cbamod.check(conn, matchers.get(pl["sector"]) or any_matcher(), pl["name"], pl.get("address", ""))
+                pl["cba"] = lookup(matchers.get(pl["sector"]), pl["name"], pl.get("address", ""), conn)
             except Exception as e:
                 pl["cba"] = {"status": "Error", "error": str(e)[:200], "matches": [], "near": ""}
             self.mark(pl)
@@ -461,7 +617,8 @@ def heartbeat(app, stop):
     """Tell the app this PC is still on, even during a slow step."""
     while not stop.wait(30):
         try:
-            app.post("/api/helper/hello", {"cbaReachable": bool(_cba["ok"]), "version": VERSION, "busy": STATE["busy"]}, tries=1)
+            app.post("/api/helper/hello", {"cbaReachable": bool(_cba["ok"]), "version": VERSION,
+                                           "busy": STATE["busy"] or ("Updating the EOBI directory" if DIR["busy"] else "")}, tries=1)
         except Exception:
             pass
 
@@ -493,13 +650,90 @@ def setup(force=False):
     return cfg
 
 
+STARTUP_VBS = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "Beat App helper.vbs")
+
+
+def autostart(on):
+    """Start the helper (minimised) when this Windows user signs in, or stop doing so."""
+    if sys.platform != "win32":
+        print("Starting with Windows only works on Windows.")
+        return
+    if not on:
+        if os.path.exists(STARTUP_VBS):
+            os.remove(STARTUP_VBS)
+        print("The helper won't start by itself any more.")
+        return
+    bat = os.path.join(ROOT, "start_helper.bat")
+    with open(STARTUP_VBS, "w", encoding="utf-8") as f:
+        f.write('Set sh = CreateObject("WScript.Shell")\n')
+        f.write(f'sh.CurrentDirectory = "{ROOT}"\n')
+        f.write(f'sh.Run """{bat}""", 7, False\n')   # 7: minimised, not in front
+    print("The helper will start by itself (minimised) whenever you sign in to Windows.")
+
+
+def setup_db():
+    """Ask for CBA's read-only connection string, test it, find the employers table and read it once."""
+    import getpass
+    print("\nConnect this PC to CBA's database (read-only).")
+    print("Paste the connection string, e.g.  user/password@host:1521/service  or  jdbc:oracle:thin:@host:1521:SID")
+    print("It stays on this PC (the password is encrypted with Windows); it is never sent to the app.\n")
+    while True:
+        raw = getpass.getpass("Connection string (hidden as you type): ").strip()
+        user, pw, dsn = cba_db.parse_connection(raw)
+        if not dsn:
+            print("That doesn't look like a connection string. Try again.\n")
+            continue
+        if not user:
+            user = input("Database user: ").strip()
+        if not pw and not dsn.startswith("sqlite:"):
+            pw = getpass.getpass("Password (hidden): ")
+        cfg = {"user": user, "dsn": dsn, **cba_db.hide(pw)}
+        try:
+            print("\nConnecting ...")
+            conn = cba_db.connect(cfg)
+            cba_db.save_config(cfg)
+            mp = cba_db.inspect(conn, log=print)
+            print("\nReading the employers once to check ...")
+            rows = cba_db.read_all(conn, mp, log=print)
+            conn.close()
+            print(f"\nRead {len(rows):,} employers. Examples:")
+            for r in rows[:3]:
+                print(f"   {r['mainCode']}/{r['subCode']}  {r['name'][:50]}  [{r['region']}] {r['status']}")
+            print(f"\nIf these look wrong, send {cba_db.SCHEMA_FILE} (table and column names only) to have the mapping fixed.")
+            break
+        except cba_db.DbProblem as e:
+            print(f"\n{e}\n")
+            if input("Try another connection string? [Y/n] ").strip().lower().startswith("n"):
+                return 1
+        except Exception as e:
+            print(f"\nCouldn't use that connection: {type(e).__name__}: {e}\n")
+            if input("Try again? [Y/n] ").strip().lower().startswith("n"):
+                return 1
+    if sys.platform == "win32" and not os.path.exists(STARTUP_VBS):
+        if not input("\nStart the helper by itself whenever Windows starts? [Y/n] ").strip().lower().startswith("n"):
+            autostart(True)
+    print("\nDone. Start the helper as usual (start_helper.bat): it keeps the EOBI directory up to date by itself.\n")
+    return 0
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Beat App helper: Lead Finder searches and live CBA checks.")
+    ap = argparse.ArgumentParser(description="Beat App helper: Lead Finder searches, live CBA checks and the EOBI directory.")
     ap.add_argument("--setup", action="store_true", help="enter a new app address / connection code")
+    ap.add_argument("--db", action="store_true", help="connect to CBA's database (read-only connection string)")
+    ap.add_argument("--autostart", choices=["on", "off"], help="start the helper by itself when Windows starts")
     ap.add_argument("--show", action="store_true", help="show the browser window (e.g. to solve a Google robot check)")
+    ap.add_argument("--sync-now", action="store_true", help="read CBA's database and update the app once, then quit")
     a = ap.parse_args()
+    if a.autostart:
+        autostart(a.autostart == "on")
+        return 0
     cfg = setup(force=a.setup)
+    if a.db:
+        return setup_db()
     app = App(cfg["url"], cfg["token"])
+    if a.sync_now:
+        say(f"EOBI directory: {sync_directory(app)}")
+        return 0
 
     def on_ctrl_c(*_):
         if STATE["busy"] and not LOCAL["pause"]:
@@ -512,9 +746,13 @@ def main():
 
     stop = threading.Event()
     threading.Thread(target=heartbeat, args=(app, stop), daemon=True).start()
+    if cba_db.configured():
+        threading.Thread(target=directory_loop, args=(cfg, stop), daemon=True).start()
     say(f"Beat App helper {VERSION} for {cfg['url']}")
     ok = cba_reachable(force=True)
     say("CBA is reachable (EOBI network): live checks on." if ok else "CBA isn't reachable from here: searches run, CBA checks wait for the EOBI network.")
+    if not cba_db.configured():
+        say("The CBA database isn't set up on this PC, so the EOBI directory isn't updated from here. Run start_helper.bat --db to set it up.")
     say("Waiting for work. Leave this window open; press Ctrl+C to pause a search or quit.")
     idle_said = False
     while True:
