@@ -62,8 +62,13 @@ Set it up once on the office PC:
 Then start the helper as usual. `start_helper.bat --sync-now` reads CBA once and updates the app right away.
 Its messages also go to `data\helper.log`.
 
-If CBA's database is an older Oracle version the helper says so: download "Instant Client Basic" for
-Windows x64 from oracle.com, unzip it into `data\instantclient`, and run `start_helper.bat --db` again.
+If CBA's database is an older Oracle version (11g) the helper says so. Then:
+
+1. From oracle.com, "Instant Client for Microsoft Windows (x64)", download **version 19c** Basic
+   (`instantclient-basic-windows.x64-19.xx.zip`). Not 21c or 23ai: they can't connect to 11g databases.
+2. Unzip it into `data\instantclient` (any depth is fine; the helper looks for `oci.dll`).
+3. Install Microsoft's "Visual C++ Redistributable for Visual Studio 2015-2022 (x64)" (`vc_redist.x64.exe`).
+4. Run `start_helper.bat --db` again.
 
 Which CBA regions are "ours" (kept with addresses, and saved on phones for checking with no signal) is set in
 the app: EOBI directory → Our regions. Other regions keep names and codes only.

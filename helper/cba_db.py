@@ -107,24 +107,45 @@ def load_config():
 _thick = {"on": False}
 
 
+def _find_oci():
+    """The folder holding oci.dll under data/instantclient, however deep the zip was unpacked."""
+    if not os.path.isdir(INSTANT_CLIENT):
+        return None
+    for dirpath, _dirs, files in os.walk(INSTANT_CLIENT):
+        if any(f.lower() == "oci.dll" for f in files):
+            return dirpath
+    return None
+
+
 def _thick_mode():
+    import struct
     import oracledb
     if _thick["on"]:
         return
-    lib = None
-    if os.path.isdir(INSTANT_CLIENT):
-        lib = INSTANT_CLIENT
-        for d in sorted(os.listdir(INSTANT_CLIENT)):  # unzipped as instantclient\instantclient_21_x
-            if d.lower().startswith("instantclient") and os.path.isdir(os.path.join(INSTANT_CLIENT, d)):
-                lib = os.path.join(INSTANT_CLIENT, d)
+    lib = _find_oci()
+    bits = struct.calcsize("P") * 8
+    if lib is None:
+        where = ("there's a data\\instantclient folder but no oci.dll inside it, so the zip may not have unpacked fully"
+                 if os.path.isdir(INSTANT_CLIENT) else "there's no data\\instantclient folder yet")
+        raise DbProblem(
+            "This CBA database is an older Oracle version, so the helper needs Oracle Instant Client 19c on this PC, "
+            f"and {where}. From oracle.com download 'Instant Client for Microsoft Windows (x64)', version 19c "
+            "(not 21c or 23ai: they can't connect to old databases), file instantclient-basic-windows.x64-19.xx.zip. "
+            f"Unzip it into {INSTANT_CLIENT} (any folder depth is fine), then run start_helper.bat --db again.")
     try:
         oracledb.init_oracle_client(lib_dir=lib)
         _thick["on"] = True
     except Exception as e:
-        raise DbProblem(
-            "This CBA database is an older Oracle version, which needs Oracle Instant Client on this PC. "
-            "Download 'Instant Client Basic' for Windows x64 from oracle.com, unzip it into helper\\data\\instantclient, "
-            f"then run start_helper.bat --db again. ({e})")
+        msg = str(e)
+        hint = ""
+        if bits != 64:
+            hint = f" This Python is {bits}-bit: install 64-bit Python, or use the 32-bit Instant Client."
+        elif "DPI-1047" in msg or "module could not be found" in msg.lower():
+            hint = (" Windows found Oracle's files but couldn't load them: install Microsoft's 'Visual C++ Redistributable "
+                    "for Visual Studio 2015-2022 (x64)' (vc_redist.x64.exe from microsoft.com), restart the PC, and try again.")
+        elif "DPI-1072" in msg:
+            hint = " This Instant Client is too old for the helper: use version 19c."
+        raise DbProblem(f"Oracle Instant Client is in {lib} but couldn't be started.{hint} ({msg.splitlines()[0][:220]})")
 
 
 def connect(cfg=None):
